@@ -31,21 +31,26 @@ const smoothSample = (pts) => {
 A.edDraw = (V, i, ctx) => {
   const one = (a) => {
     if (a.t === 'cover') { ctx.fillStyle = a.c; a.rects.forEach((r) => ctx.fillRect(r[0], r[1], r[2], r[3])); }
-    else if (a.t === 'hl') { ctx.fillStyle = a.c; ctx.globalAlpha = a.c === '#ffffff' ? 1 : 0.45; a.rects.forEach((r) => ctx.fillRect(r[0], r[1], r[2], r[3])); ctx.globalAlpha = 1; }
+    else if (a.t === 'hl') { ctx.fillStyle = a.c; ctx.globalAlpha = a.c === '#ffffff' ? 1 : (a.o || 0.5); a.rects.forEach((r) => ctx.fillRect(r[0], r[1], r[2], r[3])); ctx.globalAlpha = 1; }
     else if (a.t === 'ln') { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(a.x1, a.y1); ctx.lineTo(a.x2, a.y2); ctx.stroke(); }
     else if (a.t === 'ink') { ctx.strokeStyle = a.c; ctx.lineWidth = a.w; ctx.lineCap = ctx.lineJoin = 'round'; smoothPath(ctx, a.pts); if (a.pts.length === 1) ctx.lineTo(a.pts[0][0] + 0.1, a.pts[0][1]); ctx.stroke(); }
-    else if (a.t === 'tx') drawText(ctx, a, a.x, a.y);
-    else if (a.t === 'img') { const im = loadImg(a.k, () => V.redraw(a.p)); if (im.complete && im.naturalWidth) ctx.drawImage(im, a.x, a.y, a.w, a.h); }
+    else if (a.t === 'tx' || a.t === 'img') {
+      const im = a.t === 'img' ? loadImg(a.k, () => V.redraw(a.p)) : null; ctx.save(); let ox = a.x, oy = a.y;
+      if (a.rot) { const [cx, cy] = ctr(a); ctx.translate(cx, cy); ctx.rotate(rad(a)); ox = -a.w / 2; oy = -a.h / 2; }
+      if (a.t === 'tx') drawText(ctx, a, ox, oy); else if (im.complete && im.naturalWidth) ctx.drawImage(im, ox, oy, a.w, a.h); ctx.restore();
+    }
   };
   (V.ann[i] || []).forEach(one); if (V.prev && V.prev.p === i) one(V.prev);
   const s = V.sel; if (s && s.p === i && V.edit) {
-    ctx.save(); ctx.strokeStyle = '#5b7cfa'; ctx.lineWidth = 2 / V.s; ctx.setLineDash([6 / V.s, 4 / V.s]); ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4);
-    ctx.setLineDash([]); ctx.fillStyle = '#5b7cfa'; const hs = 14 / V.s; ctx.beginPath(); ctx.arc(s.x + s.w, s.y + s.h, hs / 1.6, 0, 7); ctx.fill(); ctx.restore();
+    const [cx, cy] = ctr(s); ctx.save(); ctx.translate(cx, cy); ctx.rotate(rad(s)); ctx.strokeStyle = '#5b7cfa'; ctx.lineWidth = 2 / V.s; ctx.setLineDash([6 / V.s, 4 / V.s]); ctx.strokeRect(-s.w / 2 - 2, -s.h / 2 - 2, s.w + 4, s.h + 4);
+    ctx.setLineDash([]); ctx.fillStyle = '#5b7cfa'; const hs = 14 / V.s, arm = ROT_ARM / V.s; ctx.beginPath(); ctx.arc(s.w / 2, s.h / 2, hs / 1.6, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, -s.h / 2 - 2); ctx.lineTo(0, -s.h / 2 - arm); ctx.stroke(); ctx.beginPath(); ctx.arc(0, -s.h / 2 - arm, hs / 1.4, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.setLineDash([]); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -s.h / 2 - arm, hs / 3.2, 0, 7); ctx.fillStyle = '#5b7cfa'; ctx.fill(); ctx.restore();
   }
 };
 
 /* ---------- enter / leave edit mode ---------- */
-const ED_TOOLS = [['hand', 'hand', 'Scroll'], ['hl', 'hl', 'Highlight'], ['ln', 'line', 'Line'], ['ink', 'pen', 'Draw'], ['tx', 'type', 'Text'], ['edtx', 'edit', 'Edit text'], ['sig', 'sign', 'Signature'], ['img', 'image', 'Image'], ['er', 'eraser', 'Eraser']];
+const ED_TOOLS = [['hand', 'hand', 'Scroll'], ['hl', 'hl', 'Highlight'], ['ln', 'line', 'Line'], ['ink', 'pen', 'Draw'], ['tx', 'type', 'Text'], ['edtx', 'edit', 'Replace text'], ['sig', 'sign', 'Signature'], ['img', 'image', 'Image'], ['er', 'eraser', 'Eraser']];
 A.edToggle = async (V, act) => {
   if (act === 'save') return A.edSave(V);
   if (V.protectedDoc) return A.toast('Remove the file protection first (Tools → Remove protection)');
@@ -53,15 +58,15 @@ A.edToggle = async (V, act) => {
   if (V.edit) {
     if (V.dirty && !(await A.confirm('Discard unsaved edits?', 'Discard', true))) return;
     V.edit = false; V.dirty = false; V.ann = {}; V.sel = null; V.prev = null; el.classList.remove('editing'); V.sc.classList.remove('edit-draw', 'edit-tap'); $('.selbar', el).hidden = true;
-    hud.hidden = true; $('.vbot', el).hidden = false; $('[data-v=save]', el).hidden = true; $('[data-v=search]', el).hidden = false; $('[data-v=more]', el).hidden = false; V.redraw(); return;
+    hud.hidden = true; $('.vbot', el).hidden = false; $('[data-v=save]', el).hidden = true; $('[data-v=search]', el).hidden = false; $('[data-v=zoom]', el).hidden = false; $('[data-v=more]', el).hidden = false; V.redraw(); return;
   }
   V.edit = true; V.tool = 'hand'; V.undo = []; V.redo = []; V.ann = {}; V.sel = null;
-  V.colors = V.colors || { hl: PAL[0], ln: PAL[2], ink: PAL[6] }; V.sizes = V.sizes || { ln: 2, ink: 3 };
+  V.colors = V.colors || { hl: PAL[0], ln: PAL[2], ink: PAL[6] }; V.sizes = V.sizes || { ln: 2, ink: 3 }; V.hlOp = V.hlOp || A.set.hlOp || 0.5;
   el.classList.remove('hide'); el.classList.add('editing'); $('.vbot', el).hidden = true; hud.hidden = false; $('.vsearch', el).hidden = true;
-  $('[data-v=save]', el).hidden = false; $('[data-v=search]', el).hidden = true; $('[data-v=more]', el).hidden = true;
+  $('[data-v=save]', el).hidden = false; $('[data-v=search]', el).hidden = true; $('[data-v=zoom]', el).hidden = true; $('[data-v=more]', el).hidden = true;
   hud.innerHTML = `<div class="opts" id="eopts"></div><div class="tools">${ED_TOOLS.map(([k, i, t]) => `<button data-t="${k}">${A.ic(i)}${t}</button>`).join('')}<button data-t="_undo">${A.ic('undo')}Undo</button><button data-t="_redo">${A.ic('redo')}Redo</button><button data-t="_close">${A.ic('x')}Close</button></div>`;
   hud.onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) return edTool(V, b.dataset.t); const c = e.target.closest('[data-c]'); if (c) { V.colors[c.dataset.g] = c.dataset.c; edOpts(V); } };
-  hud.oninput = (e) => { if (e.target.dataset.sz) V.sizes[e.target.dataset.sz] = +e.target.value; };
+  hud.oninput = (e) => { if (e.target.dataset.sz) V.sizes[e.target.dataset.sz] = +e.target.value; if (e.target.dataset.op) { V.hlOp = +e.target.value / 100; A.set.hlOp = V.hlOp; A.saveSet(); const l = $('#opv', hud); if (l) l.textContent = Math.round(V.hlOp * 100) + '%'; } };
   edTool(V, 'hand'); bindPointers(V);
 };
 
@@ -70,9 +75,9 @@ const restore = (V, s) => { V.ann = JSON.parse(s); V.sel = null; $('.selbar', V.
 
 function edOpts(V) {
   const g = ['hl', 'ln', 'ink'].includes(V.tool) ? V.tool : null; const o = $('#eopts', V.el);
-  if (!g) { o.innerHTML = `<small>${{ hand: 'Tap text, signatures or images to edit them', tx: 'Tap the page to add text', edtx: 'Tap an existing line of text to change it', ln: '', sig: 'Tap where the signature should go', er: 'Tap near anything to erase it' }[V.tool] || ''}</small>`; return; }
+  if (!g) { o.innerHTML = `<small>${{ hand: 'Tap text, signatures or images to edit them', tx: 'Tap the page to add text', edtx: 'Tap a line of text to replace it (the old text is only covered)', ln: '', sig: 'Tap where the signature should go', er: 'Tap near anything to erase it' }[V.tool] || ''}</small>`; return; }
   const cfg = { ln: ['Thickness', 0.6, 8, 0.2], ink: ['Size', 1, 24, 0.5] }[g];
-  o.innerHTML = PAL.map((c) => `<button class="clr ${V.colors[g] === c ? 'on' : ''}" style="background:${c}" data-c="${c}" data-g="${g}"></button>`).join('') + (cfg ? `<small>${cfg[0]}</small><input type="range" data-sz="${g}" min="${cfg[1]}" max="${cfg[2]}" step="${cfg[3]}" value="${V.sizes[g]}">` : '<small>Drag over text</small>');
+  o.innerHTML = PAL.map((c) => `<button class="clr ${V.colors[g] === c ? 'on' : ''}" style="background:${c}" data-c="${c}" data-g="${g}"></button>`).join('') + (cfg ? `<small>${cfg[0]}</small><input type="range" data-sz="${g}" min="${cfg[1]}" max="${cfg[2]}" step="${cfg[3]}" value="${V.sizes[g]}">` : `<small>Opacity</small><input type="range" data-op="1" min="10" max="100" step="5" value="${Math.round(V.hlOp * 100)}" style="max-width:130px"><small id="opv">${Math.round(V.hlOp * 100)}%</small>`);
 }
 function setClass(V) { V.sc.classList.remove('edit-draw', 'edit-tap'); V.sc.classList.add(V.sel || ['hl', 'ln', 'ink'].includes(V.tool) ? 'edit-draw' : 'edit-tap'); }
 function edTool(V, t, keep) {
@@ -88,14 +93,30 @@ function deselect(V, quiet) { const p = V.sel && V.sel.p; V.sel = null; $('.selb
 A.edSel = async (V, act) => {
   const s = V.sel; if (!s) return;
   if (act === 'selDone') return deselect(V);
+  if (act === 'selRL' || act === 'selRR') { snapshot(V); s.rot = ((s.rot || 0) + (act === 'selRR' ? 15 : -15) + 360) % 360; V.redraw(s.p); return; }
+  if (act === 'selR0') { snapshot(V); s.rot = 0; V.redraw(s.p); return; }
   if (act === 'selDel') { snapshot(V); V.ann[s.p] = V.ann[s.p].filter((a) => a.id !== s.id && !(s.g && a.g === s.g)); deselect(V); return; }
   if (act === 'selEdit') { const r = await textDlg({ text: s.text, size: s.size, c: s.c, font: s.font, bold: s.bold, align: s.align }); if (!r) return; if (!r.text.trim()) return A.edSel(V, 'selDel'); snapshot(V); Object.assign(s, r); fitText(s); V.redraw(s.p); }
 };
 
+/* colour of the page around a rectangle, so a covered text box matches the background instead of always being white */
+const bgAt = (V, i, r) => {
+  try {
+    const cv = $('canvas.pc', V.els[i]); if (!cv) return '#ffffff'; const k = cv.width / V.sz[i].w, x = cv.getContext('2d'); let R = 0, G = 0, B = 0, n = 0;
+    for (const [px, py] of [[r[0] - 2, r[1] + r[3] / 2], [r[0] + r[2] + 2, r[1] + r[3] / 2], [r[0] + r[2] / 2, r[1] - 2], [r[0] + r[2] / 2, r[1] + r[3] + 2]]) { const X = Math.round(px * k), Y = Math.round(py * k); if (X < 0 || Y < 0 || X >= cv.width || Y >= cv.height) continue; const d = x.getImageData(X, Y, 1, 1).data; R += d[0]; G += d[1]; B += d[2]; n++; }
+    if (!n) return '#ffffff'; const h = (v) => Math.round(v / n).toString(16).padStart(2, '0'); return '#' + h(R) + h(G) + h(B);
+  } catch (e) { return '#ffffff'; }
+};
+/* ---------- tilt: items turn around their centre ---------- */
+const rad = (a) => ((a.rot || 0) * Math.PI) / 180;
+const ctr = (a) => [a.x + a.w / 2, a.y + a.h / 2];
+const toLoc = (a, x, y) => { const [cx, cy] = ctr(a), t = -rad(a), dx = x - cx, dy = y - cy; return [dx * Math.cos(t) - dy * Math.sin(t), dx * Math.sin(t) + dy * Math.cos(t)]; };
+const fromLoc = (a, lx, ly) => { const [cx, cy] = ctr(a), t = rad(a); return [cx + lx * Math.cos(t) - ly * Math.sin(t), cy + lx * Math.sin(t) + ly * Math.cos(t)]; };
+const ROT_ARM = 30; /* distance of the turn handle above the item (screen px) */
 /* ---------- hit testing ---------- */
 const dRect = (x, y, r) => Math.hypot(Math.max(r[0] - x, 0, x - (r[0] + r[2])), Math.max(r[1] - y, 0, y - (r[1] + r[3])));
 const dSeg = (x, y, p, q) => { const vx = q[0] - p[0], vy = q[1] - p[1], l = vx * vx + vy * vy; const t = l ? clamp(((x - p[0]) * vx + (y - p[1]) * vy) / l, 0, 1) : 0; return Math.hypot(x - (p[0] + t * vx), y - (p[1] + t * vy)); };
-const distAnn = (a, x, y) => (a.t === 'ln' ? Math.max(0, dSeg(x, y, [a.x1, a.y1], [a.x2, a.y2]) - a.w / 2) : a.t === 'tx' || a.t === 'img' ? dRect(x, y, [a.x, a.y, a.w, a.h]) : a.t === 'ink' ? Math.max(0, Math.min(...a.pts.map((p, i) => (i ? dSeg(x, y, a.pts[i - 1], p) : Math.hypot(x - p[0], y - p[1])))) - a.w / 2) : Math.min(...a.rects.map((r) => dRect(x, y, r))));
+const distAnn = (a, x, y) => (a.t === 'ln' ? Math.max(0, dSeg(x, y, [a.x1, a.y1], [a.x2, a.y2]) - a.w / 2) : a.t === 'tx' || a.t === 'img' ? (() => { const [lx, ly] = toLoc(a, x, y); return dRect(lx, ly, [-a.w / 2, -a.h / 2, a.w, a.h]); })() : a.t === 'ink' ? Math.max(0, Math.min(...a.pts.map((p, i) => (i ? dSeg(x, y, a.pts[i - 1], p) : Math.hypot(x - p[0], y - p[1])))) - a.w / 2) : Math.min(...a.rects.map((r) => dRect(x, y, r))));
 const snapRects = (items, b, kind, scale) => {
   let rs = [];
   for (const it of items) { if (!it.hz) continue; const ov = Math.min(it.y + it.h, b.b) - Math.max(it.y, b.t); if (ov < it.h * 0.35) continue; const xl = Math.max(it.x, b.l), xr = Math.min(it.x + it.w, b.r); if (xr - xl < 2) continue; rs.push([xl, it.y, xr - xl, it.h]); }
@@ -106,7 +127,7 @@ const snapRects = (items, b, kind, scale) => {
 };
 
 async function insertImage(V) {
-  const f = (await A.pickFiles('image/*', false))[0]; if (!f) return; const k = 'i' + nid(); A.imgData[k] = await A.shrink(f, 1600); const im = await A.imgSize(A.imgData[k]);
+  const f = (await A.pickFiles('image/*', false))[0]; if (!f) return; const k = 'i' + nid(); A.imgData[k] = await A.shrink(f, 1600); if (!A.imgData[k]) { delete A.imgData[k]; return A.toast('That file is not a valid image'); } const im = await A.imgSize(A.imgData[k]);
   const i = clamp(V.cur - 1, 0, V.N - 1), w = Math.min(220, V.sz[i].w * 0.5), h = w * (im.h / im.w); snapshot(V);
   const a = { id: nid(), t: 'img', p: i, x: (V.sz[i].w - w) / 2, y: (V.sz[i].h - h) / 2, w, h, k }; (V.ann[i] = V.ann[i] || []).push(a); select(V, a);
 }
@@ -120,7 +141,9 @@ function bindPointers(V) {
     const base = { i, pg, x0: x, y0: y, sx: e.clientX, sy: e.clientY, moved: false, id: e.pointerId, sn: false }; D = null;
     if (V.sel) {
       const s = V.sel, hs = 24 / V.s;
-      if (s.p === i && Math.abs(x - (s.x + s.w)) < hs && Math.abs(y - (s.y + s.h)) < hs) D = { ...base, k: 'resize', o: { w: s.w, h: s.h, size: s.size } };
+      const hr = fromLoc(s, 0, -s.h / 2 - ROT_ARM / V.s), hb = fromLoc(s, s.w / 2, s.h / 2);
+      if (s.p === i && Math.hypot(x - hr[0], y - hr[1]) < hs) D = { ...base, k: 'rotate' };
+      else if (s.p === i && Math.hypot(x - hb[0], y - hb[1]) < hs) D = { ...base, k: 'resize', o: { w: s.w, h: s.h, size: s.size, p0: fromLoc(s, -s.w / 2, -s.h / 2) } };
       else if (s.p === i && distAnn(s, x, y) <= 6 / V.s) D = { ...base, k: 'move', o: { x: s.x, y: s.y } };
       else { const m = movableAt(i, x, y); if (m) { select(V, m); D = { ...base, k: 'move', o: { x: m.x, y: m.y } }; } else { deselect(V); return; } }
     } else if (['hand', 'tx', 'sig', 'edtx'].includes(t) && movableAt(i, x, y)) { const m = movableAt(i, x, y); select(V, m); D = { ...base, k: 'move', o: { x: m.x, y: m.y } }; }
@@ -132,18 +155,24 @@ function bindPointers(V) {
   });
   V.vp.addEventListener('pointermove', (e) => {
     if (!D || e.pointerId !== D.id) return; const [x, y] = pt(e, D.pg); if (Math.hypot(e.clientX - D.sx, e.clientY - D.sy) > 8) D.moved = true;
-    if (D.k === 'sel') { const b = { l: Math.min(D.x0, x), r: Math.max(D.x0, x), t: Math.min(D.y0, y), b: Math.max(D.y0, y) }; V.prev = { t: V.tool, p: D.i, rects: snapRects(V.texts[D.i] || [], b, V.tool, 1), c: V.colors[V.tool] }; V.redraw(D.i); }
+    if (D.k === 'sel') { const b = { l: Math.min(D.x0, x), r: Math.max(D.x0, x), t: Math.min(D.y0, y), b: Math.max(D.y0, y) }; V.prev = { t: V.tool, p: D.i, rects: snapRects(V.texts[D.i] || [], b, V.tool, 1), c: V.colors[V.tool], o: V.hlOp }; V.redraw(D.i); }
     else if (D.k === 'ink') { const l = D.pts[D.pts.length - 1]; if (Math.hypot(x - l[0], y - l[1]) > 0.6) { D.pts.push([x, y]); V.redraw(D.i); } }
     else if (D.k === 'line') { let x2 = x, y2 = y; if (Math.abs(y - D.y0) < 5) y2 = D.y0; else if (Math.abs(x - D.x0) < 5) x2 = D.x0; Object.assign(V.prev, { x2, y2 }); V.redraw(D.i); }
     else if (D.k === 'move' && V.sel && D.moved) { if (!D.sn) { snapshot(V); D.sn = true; } V.sel.x = D.o.x + (x - D.x0); V.sel.y = D.o.y + (y - D.y0); V.redraw(D.i); }
-    else if (D.k === 'resize' && V.sel) { if (!D.sn) { snapshot(V); D.sn = true; } const s = V.sel, w = Math.max(16, x - s.x); if (s.t === 'img') { s.w = w; s.h = w * (D.o.h / D.o.w); } else { s.size = clamp(D.o.size * (w / D.o.w), 6, 200); fitText(s); } V.redraw(D.i); }
+    else if (D.k === 'rotate' && V.sel) { if (!D.sn) { snapshot(V); D.sn = true; } const s = V.sel, [cx, cy] = ctr(s); let g = (Math.atan2(x - cx, -(y - cy)) * 180) / Math.PI; const q = Math.round(g / 45) * 45; if (Math.abs(g - q) < 3) g = q; s.rot = ((Math.round(g * 10) / 10) % 360 + 360) % 360; V.redraw(D.i); }
+    else if (D.k === 'resize' && V.sel) {
+      if (!D.sn) { snapshot(V); D.sn = true; } const s = V.sel, t = rad(s), p0 = D.o.p0, w = Math.max(16, (x - p0[0]) * Math.cos(t) + (y - p0[1]) * Math.sin(t));
+      if (s.t === 'img') { s.w = w; s.h = w * (D.o.h / D.o.w); } else { s.size = clamp(D.o.size * (w / D.o.w), 6, 200); fitText(s); }
+      /* keep the opposite (top-left) corner where it was, even when tilted */
+      const cx = p0[0] + (s.w / 2) * Math.cos(t) - (s.h / 2) * Math.sin(t), cy = p0[1] + (s.w / 2) * Math.sin(t) + (s.h / 2) * Math.cos(t); s.x = cx - s.w / 2; s.y = cy - s.h / 2; V.redraw(D.i);
+    }
   });
   const up = async (e) => {
     if (!D || e.pointerId !== D.id) return; const d = D; D = null; const [x, y] = pt(e, d.pg), i = d.i, t = V.tool; const list = () => (V.ann[i] = V.ann[i] || []);
-    if (d.k === 'sel') { const p = V.prev; V.prev = null; if (d.moved && p) { snapshot(V); list().push({ id: nid(), t: p.t, p: i, rects: p.rects, c: p.c }); } V.redraw(i); }
+    if (d.k === 'sel') { const p = V.prev; V.prev = null; if (d.moved && p) { snapshot(V); list().push({ id: nid(), t: p.t, p: i, rects: p.rects, c: p.c, o: p.o }); } V.redraw(i); }
     else if (d.k === 'line') { const p = V.prev; V.prev = null; if (d.moved && Math.hypot(p.x2 - p.x1, p.y2 - p.y1) > 4) { snapshot(V); list().push({ id: nid(), ...p }); } V.redraw(i); }
     else if (d.k === 'ink') { const p = V.prev; V.prev = null; if (p.pts.length > 1 || !d.moved) { snapshot(V); list().push({ id: nid(), ...p }); } V.redraw(i); }
-    else if (d.k === 'move' || d.k === 'resize') V.redraw(i);
+    else if (d.k === 'move' || d.k === 'resize' || d.k === 'rotate') V.redraw(i);
     else if (d.k === 'tap' && !d.moved) {
       if (t === 'er') {
         const tol = 28 / V.s; let best = null, bd = 1e9; list().forEach((a) => { const dd = distAnn(a, x, y); if (dd <= bd) { bd = dd; best = a; } });
@@ -153,9 +182,9 @@ function bindPointers(V) {
       else if (t === 'edtx') {
         const items = await V.text(i); const c = items.filter((it) => it.hz && x >= it.x - 3 && x <= it.x + it.w + 3 && y >= it.y - 3 && y <= it.y + it.h + 3).sort((p, q) => p.w * p.h - q.w * q.h)[0];
         if (!c) return A.toast('Tap directly on a line of text'); const r = await textDlg({ text: c.s, size: Math.max(6, Math.round(c.fh)), c: '#1f2937' }); if (!r) return;
-        snapshot(V); const g = nid(); list().push({ id: nid(), g, t: 'cover', p: i, rects: [[c.x - 1, c.y + c.h * 0.05, c.w + 2, c.h * 0.95]], c: '#ffffff' });
+        snapshot(V); const g = nid(); const cr = [c.x - 1, c.y + c.h * 0.05, c.w + 2, c.h * 0.95]; list().push({ id: nid(), g, t: 'cover', p: i, rects: [cr], c: bgAt(V, i, cr) });
         if (r.text.trim()) { const a = { id: nid(), g, t: 'tx', p: i, x: c.x, y: c.y + c.h * 0.5 - r.size * 0.65, ...r }; fitText(a); if (isRTL(a.text)) a.x = c.x + c.w - a.w; list().push(a); }
-        V.redraw(i); A.toast('Done — the original text is covered with a white box');
+        V.redraw(i); A.toast('Done — the old text is only covered, it is still inside the file. Do not use this to hide private information.', 5200);
       }
       else if (t === 'sig') { const k = await A.sigPicker(); if (!k) return; const im = await A.imgSize(A.imgData[k]); const w = Math.min(160, V.sz[i].w * 0.4), h = w * (im.h / im.w); snapshot(V); const a = { id: nid(), t: 'img', p: i, x: x - w / 2, y: y - h / 2, w, h, k }; list().push(a); select(V, a); }
     }
@@ -225,28 +254,23 @@ A.edBuild = async (V) => {
     const P = (x, y) => { const q = vp.convertToPdfPoint(x, y); return { x: q[0], y: q[1] }; };
     const box = (r) => { const a = P(r[0], r[1]), b = P(r[0] + r[2], r[1] + r[3]); return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }; };
     for (const a of list) {
-      if (a.t === 'cover') a.rects.forEach((r) => page.drawRectangle({ ...box(r), color: rgb(1, 1, 1) }));
-      else if (a.t === 'hl') a.rects.forEach((r) => page.drawRectangle({ ...box(r), color: col(a.c), opacity: a.c === '#ffffff' ? 1 : 0.5, blendMode: a.c === '#ffffff' ? BlendMode.Normal : BlendMode.Multiply }));
+      if (a.t === 'cover') a.rects.forEach((r) => page.drawRectangle({ ...box(r), color: col(a.c || '#ffffff') }));
+      else if (a.t === 'hl') a.rects.forEach((r) => page.drawRectangle({ ...box(r), color: col(a.c), opacity: a.c === '#ffffff' ? 1 : (a.o || 0.5), blendMode: a.c === '#ffffff' ? BlendMode.Normal : BlendMode.Multiply }));
       else if (a.t === 'ln') page.drawLine({ start: P(a.x1, a.y1), end: P(a.x2, a.y2), thickness: a.w, color: col(a.c), lineCap: LineCapStyle.Round });
       else if (a.t === 'ink') { const pts = a.pts.length === 1 ? [a.pts[0], [a.pts[0][0] + 0.1, a.pts[0][1]]] : smoothSample(a.pts); for (let n = 1; n < pts.length; n++) page.drawLine({ start: P(...pts[n - 1]), end: P(...pts[n]), thickness: a.w, color: col(a.c), lineCap: LineCapStyle.Round }); }
       else if (a.t === 'tx' || a.t === 'img') {
         let d; if (a.t === 'tx') { const k = 4, c = document.createElement('canvas'); c.width = Math.ceil(a.w * k); c.height = Math.ceil(a.h * k); const x = c.getContext('2d'); x.scale(k, k); drawText(x, a, 0, 0); d = c.toDataURL('image/png'); } else d = A.imgData[a.k];
-        const img = d.startsWith('data:image/png') ? await doc.embedPng(toBytes(d)) : await doc.embedJpg(toBytes(d)); const o = P(a.x, a.y + a.h);
-        page.drawImage(img, { x: o.x, y: o.y, width: a.w, height: a.h, rotate: degrees(R) });
+        const img = d.startsWith('data:image/png') ? await doc.embedPng(toBytes(d)) : await doc.embedJpg(toBytes(d)); const bl = a.rot ? fromLoc(a, -a.w / 2, a.h / 2) : [a.x, a.y + a.h], o = P(bl[0], bl[1]);
+        page.drawImage(img, { x: o.x, y: o.y, width: a.w, height: a.h, rotate: degrees(R - (a.rot || 0)) });
       }
     }
   }
+  V._wroteTree = false; if (V.rec.treeDirty && V.rec.tree && V.rec.tree.length) { A.ol.write(doc, V.rec.tree); V._wroteTree = true; }
   return doc.save();
 };
 A.edSave = async (V) => {
   if (!Object.values(V.ann).some((l) => l.length)) return A.toast('Nothing to save yet');
-  const rec = V.rec; const k = await A.sheet('Save changes', [{ k: 'copy', label: 'Save as a new copy (original stays untouched)', icon: 'copy' }, !rec.enc && { k: 'rep', label: 'Save into this file (replace)', icon: 'check' }, { k: 'dl', label: 'Download', icon: 'download' }]); if (!k) return;
-  const b = A.busy('Saving…');
-  try {
-    const blob = new Blob([await A.edBuild(V)], { type: 'application/pdf' });
-    if (k === 'dl') A.download(rec.name, blob);
-    else if (k === 'copy') { const nr = await A.saveBlob(baseOf(rec.name) + '-edited.pdf', blob, rec.dev ? null : rec.folder); await V.switchTo(nr, blob); A.toast(`Saved as “${nr.name}” — you are now viewing the copy`, 3600); }
-    else { await A.updateBlob(rec, blob); V.ann = {}; V.undo = []; V.redo = []; V.dirty = false; deselect(V, true); V.rfHtml = null; await V.open(blob, V.cur); A.toast('Changes saved'); }
-  } catch (e) { console.error(e); A.toast('Saving failed'); }
-  b.done();
+  const b = A.busy('Preparing…'); let blob;
+  try { blob = new Blob([await A.edBuild(V)], { type: 'application/pdf' }); } catch (e) { b.done(); console.error(e); return A.toast('Saving failed'); } b.done();
+  await A.saveChoice({ rec: V.rec, blob, suffix: '-edited.pdf', V, before: V.bytes.length, treeSaved: V._wroteTree });
 };

@@ -1,12 +1,17 @@
-/* Service Worker: كل شيء يتخزّن عند أول تشغيل ثم يعمل التطبيق بدون إنترنت إطلاقاً.
-   لا تعدّل القائمة يدوياً: شغّل  node build.js  بعد أي تغيير في الملفات. */
-const VERSION = 'v748efef4af';
+/* Service Worker — do not edit the lists by hand: run  node build.js  after any change.
+   CORE files are stored when the app is installed (the app then works offline).
+   OPTIONAL files (OCR models, CJK maps, PDF fonts) are stored in the background so a slow connection can never break the install. */
+const VERSION = 'v4fc17b7ccb';
 const CACHE = 'pdfreader-' + VERSION;
 const SHARE = 'pdfreader-share';
-const AI_HOSTS = ['generativelanguage.googleapis.com', 'api.anthropic.com', 'api.openai.com'];
-const PRECACHE = [/*LIST_START*/
+const CORE = [/*CORE_START*/
   './',
+  "./about.html",
+  "./app.html",
+  "./contact.html",
   "./css/app.css",
+  "./css/site.css",
+  "./guides.html",
   "./icons/apple-touch-icon.png",
   "./icons/favicon-32.png",
   "./icons/icon-192.png",
@@ -15,14 +20,39 @@ const PRECACHE = [/*LIST_START*/
   "./icons/maskable-192.png",
   "./icons/maskable-512.png",
   "./index.html",
+  "./js/app-config.js",
+  "./js/bookmarks.js",
   "./js/core.js",
   "./js/editor.js",
   "./js/library.js",
+  "./js/links.js",
+  "./js/linksui.js",
   "./js/main.js",
   "./js/ocr.js",
+  "./js/outline.js",
   "./js/pages.js",
+  "./js/site.js",
+  "./js/sync.js",
   "./js/tools.js",
   "./js/viewer.js",
+  "./lib/docx.iife.js",
+  "./lib/fonts/LICENSE_OFL",
+  "./lib/fonts/NotoNaskhArabic.woff2",
+  "./lib/jszip.min.js",
+  "./lib/mammoth.browser.min.js",
+  "./lib/pdf-lib.min.js",
+  "./lib/pdf.min.js",
+  "./lib/pdf.worker.min.js",
+  "./lib/xlsx.full.min.js",
+  "./manifest.webmanifest",
+  "./merge-pdf-files.html",
+  "./organize-pdf-pages.html",
+  "./privacy.html",
+  "./scanned-arabic-pdf-to-text.html",
+  "./sign-and-annotate-pdf.html",
+  "./terms.html"
+  /*CORE_END*/];
+const OPTIONAL = [/*OPT_START*/
   "./lib/cmaps/78-EUC-H.bcmap",
   "./lib/cmaps/78-EUC-V.bcmap",
   "./lib/cmaps/78-H.bcmap",
@@ -192,18 +222,12 @@ const PRECACHE = [/*LIST_START*/
   "./lib/cmaps/UniKS-UTF8-V.bcmap",
   "./lib/cmaps/V.bcmap",
   "./lib/cmaps/WP-Symbol.bcmap",
-  "./lib/docx.iife.js",
-  "./lib/jszip.min.js",
-  "./lib/mammoth.browser.min.js",
   "./lib/ocr/lang/ara.traineddata.gz",
   "./lib/ocr/lang/eng.traineddata.gz",
   "./lib/ocr/tesseract-core-lstm.wasm.js",
   "./lib/ocr/tesseract-core-simd-lstm.wasm.js",
   "./lib/ocr/tesseract.min.js",
   "./lib/ocr/worker.min.js",
-  "./lib/pdf-lib.min.js",
-  "./lib/pdf.min.js",
-  "./lib/pdf.worker.min.js",
   "./lib/standard_fonts/FoxitDingbats.pfb",
   "./lib/standard_fonts/FoxitFixed.pfb",
   "./lib/standard_fonts/FoxitFixedBold.pfb",
@@ -219,15 +243,25 @@ const PRECACHE = [/*LIST_START*/
   "./lib/standard_fonts/LiberationSans-Bold.ttf",
   "./lib/standard_fonts/LiberationSans-BoldItalic.ttf",
   "./lib/standard_fonts/LiberationSans-Italic.ttf",
-  "./lib/standard_fonts/LiberationSans-Regular.ttf",
-  "./lib/xlsx.full.min.js",
-  "./manifest.webmanifest"
-  /*LIST_END*/];
+  "./lib/standard_fonts/LiberationSans-Regular.ttf"
+  /*OPT_END*/];
 
 self.addEventListener('install', (e) => {
-  // cache:'reload' = always fetch fresh copies from the server (never the browser's old HTTP cache), so an update can't store stale files
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting()));
+  // cache:'reload' = always fetch fresh copies from the server so an update can't store stale files.
+  // No automatic skipWaiting: a new version waits until the person agrees (see main.js), so a running page is never mixed with new files.
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(CORE.map((u) => c.add(new Request(u, { cache: 'reload' }))))));
 });
+
+self.addEventListener('message', (e) => {
+  const t = e.data && e.data.type;
+  if (t === 'SKIP_WAITING') self.skipWaiting();
+  if (t === 'CACHE_OPTIONAL') e.waitUntil(cacheOptional());
+});
+
+async function cacheOptional() {
+  const c = await caches.open(CACHE);
+  await Promise.allSettled(OPTIONAL.map(async (u) => { if (!(await c.match(u))) await c.add(new Request(u, { cache: 'reload' })); }));
+}
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -238,34 +272,32 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) {
-    // No internet by default. The ONLY exception: the optional AI text recognition, when the user saved an API key.
-    if (AI_HOSTS.includes(url.hostname)) { e.respondWith(fetch(req)); return; }
-    e.respondWith(new Response('', { status: 204 })); return;
-  }
+  const req = e.request, url = new URL(req.url);
+  if (url.origin !== location.origin) return; // other sites (optional AI provider, ads on website pages) go straight to the network; the page's CSP decides what is allowed
   if (req.method === 'POST' && url.pathname.endsWith('/share-target')) { e.respondWith(handleShare(req)); return; }
-  if (req.method !== 'GET') return;
+  if (req.method !== 'GET' || req.headers.has('range')) return;
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
+    caches.match(req, { ignoreSearch: true }).then(async (hit) => {
       if (hit) return hit;
-      if (req.mode === 'navigate') return caches.match('./index.html');
-      return fetch(req).catch(() => new Response('', { status: 504 }));
+      try {
+        const res = await fetch(req);
+        if (res.status === 200 && res.type === 'basic' && !url.pathname.includes('/downloads/')) { const c = await caches.open(CACHE); c.put(req, res.clone()).catch(() => {}); }
+        return res;
+      } catch (err) {
+        if (req.mode === 'navigate') return (await caches.match('./app.html')) || Response.error();
+        return new Response('', { status: 504 });
+      }
     })
   );
 });
 
 async function handleShare(req) {
   try {
-    const form = await req.formData();
-    const files = form.getAll('files');
-    const c = await caches.open(SHARE);
-    let i = 0;
+    const form = await req.formData(), files = form.getAll('files'), c = await caches.open(SHARE); let i = 0;
     for (const f of files) {
       if (!f || !f.name) continue;
       await c.put('/shared/' + (i++) + '/' + encodeURIComponent(f.name), new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream' } }));
     }
-  } catch (err) { /* تجاهل */ }
-  return Response.redirect('./?share=1', 303);
+  } catch (err) { /* ignore */ }
+  return Response.redirect('./app.html?share=1', 303);
 }

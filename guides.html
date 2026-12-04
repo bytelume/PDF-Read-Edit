@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guides — PDF Read&amp;Edit</title>
+<meta name="description" content="Step-by-step guides for merging, organizing, signing and converting PDF files.">
+<meta name="theme-color" content="#f6f7fb">
+<link rel="canonical" href="https://bytelume.github.io/PDF-Read-Edit/guides.html">
+<meta property="og:title" content="Guides — PDF Read&amp;Edit">
+<meta property="og:description" content="Step-by-step guides for merging, organizing, signing and converting PDF files.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Tq6gF0a/9xr7mjiImZdBiqMbB459J/pvck9/unP/eI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="s"><div><a class="brand" href="index.html"><img src="icons/icon-192.png" alt="" width="30" height="30">PDF Read&amp;Edit</a><nav><a href="index.html">Home</a><a href="guides.html">Guides</a><a href="about.html">About</a></nav><a class="btn" href="app.html">Open the app</a></div></header>
+<main>
+<h1>Guides</h1><p>Short, practical guides for the most common PDF tasks.</p><div class="grid"><a class="card" href="merge-pdf-files.html" style="text-decoration:none;color:inherit"><b>How to merge PDF files</b><span>Combine several PDFs into one in the right order.</span></a><a class="card" href="organize-pdf-pages.html" style="text-decoration:none;color:inherit"><b>How to reorder, rotate and delete PDF pages</b><span>Rearrange pages, duplicate them, insert images and keep links and bookmarks.</span></a><a class="card" href="scanned-arabic-pdf-to-text.html" style="text-decoration:none;color:inherit"><b>Convert a scanned Arabic PDF to Word or text</b><span>Offline OCR for Arabic and English, with an optional AI mode.</span></a><a class="card" href="sign-and-annotate-pdf.html" style="text-decoration:none;color:inherit"><b>How to sign, highlight and annotate a PDF</b><span>Draw a signature, highlight text, add notes and images.</span></a></div>
+</main>
+<footer class="s"><div><span>© 2026 PDF Read&amp;Edit</span><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a><a href="about.html">About</a></div></footer>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .then(function (reg) { console.log('Service Worker registered, scope:', reg.scope); })
+      .catch(function (err) { console.error('Service Worker registration failed:', err); });
+  });
+}
+</script>
+<script src="js/site.js"></script>
+</body>
+</html>

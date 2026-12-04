@@ -25,16 +25,33 @@ A.pickLib = async ({ multiple, title, exts, accept, list }) => {
 };
 A.pickPdfs = (multiple, title) => A.pickLib({ multiple, title, exts: ['pdf'], accept: '.pdf,application/pdf' });
 A.openPw = async (blob) => {
-  let prot = false; const task = pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), cMapUrl: 'lib/cmaps/', cMapPacked: true, standardFontDataUrl: 'lib/standard_fonts/' });
+  let prot = false; const task = pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...A.PDFOPTS });
   task.onPassword = (cb, reason) => { prot = true; A.prompt(reason === 2 ? 'Wrong password' : 'Enter the file password', '', { type: 'password' }).then((pw) => (pw == null ? task.destroy() : cb(pw))); };
   try { const pdf = await task.promise; return { pdf, prot }; } catch (e) { return null; }
 };
 /* render PDF pages to JPEG and rebuild a PDF (used for strong compression / removing a password) */
-A.rasterize = async (pdf, scale, q, prog) => {
-  const out = await PDFLib.PDFDocument.create();
-  for (let i = 1; i <= pdf.numPages; i++) { prog && prog(`Page ${i} of ${pdf.numPages}`, i / pdf.numPages); await A.rasterPage(out, pdf, i, scale, q); }
+/* the links of one page, in the coordinates of a rasterized page (picture-only page, no rotation) */
+A.pageLinks = async (pdf, n) => {
+  const p = await pdf.getPage(n), v = p.getViewport({ scale: 1 }), out = [];
+  for (const a of (await p.getAnnotations()).filter((x) => x.subtype === 'Link' && x.rect)) {
+    const r = v.convertToViewportRectangle(a.rect), rect = [Math.min(r[0], r[2]), v.height - Math.max(r[1], r[3]), Math.max(r[0], r[2]), v.height - Math.min(r[1], r[3])];
+    const u = a.url || a.unsafeUrl; if (u) { out.push({ rect, uri: /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u }); continue; }
+    if (a.dest) { const pg = await A.ol.destPage(pdf, a.dest); if (pg) out.push({ rect, page: pg }); }
+  }
+  return out;
+};
+/* keep = { tree } : links and bookmarks of the original are written onto the picture pages */
+A.rasterize = async (pdf, scale, q, prog, keep) => {
+  const { PDFName, PDFString, PDFNull } = PDFLib, out = await PDFLib.PDFDocument.create(), links = [];
+  for (let i = 1; i <= pdf.numPages; i++) { prog && prog(`Page ${i} of ${pdf.numPages}`, i / pdf.numPages); await A.rasterPage(out, pdf, i, scale, q); if (keep) { try { links.push(await A.pageLinks(pdf, i)); } catch (e) { links.push([]); } } }
+  if (keep) {
+    const ctx = out.context, pages = out.getPages();
+    links.forEach((ls, i) => { const refs = ls.filter((l) => l.uri || (l.page && pages[l.page - 1])).map((l) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: l.rect, Border: [0, 0, 0], ...(l.uri ? { A: { Type: 'Action', S: 'URI', URI: PDFString.of(l.uri) } } : { Dest: [pages[l.page - 1].ref, PDFName.of('XYZ'), PDFNull, PDFNull, PDFNull] }) }))); if (refs.length) pages[i].node.set(PDFName.of('Annots'), ctx.obj(refs)); });
+    if (keep.tree && keep.tree.length) A.ol.write(out, keep.tree);
+  }
   return out.save();
 };
+const keepOf = async (pdf, rec) => { let tree = []; try { tree = await A.ol.fromPdfjs(pdf); if (rec) tree = A.ol.sync(rec, tree); } catch (e) { tree = []; } return { tree: A.ol.clone(tree) }; };
 A.rasterPage = async (out, pdf, n, scale, q) => {
   const p = await pdf.getPage(n), v1 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale }); const c = document.createElement('canvas'); c.width = Math.floor(v.width); c.height = Math.floor(v.height);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: v }).promise;
@@ -48,10 +65,16 @@ const looksReversed = (t) => { const a = (t.match(/(^|\s)ال/g) || []).length, 
 const fixAr = (s, rev) => (AR.test(s) ? (rev ? revKeepLatin(s.normalize('NFKC')) : s.normalize('NFKC')) : s);
 
 /* ---------- HTML → PDF (keeps Arabic and formatting; pages are saved as high-quality images) ---------- */
+/* the bundled Arabic font as a data: URL, so converted pages look the same on every device */
+A.arFontCss = async () => {
+  if (A._fc !== undefined) return A._fc;
+  try { const b = new Uint8Array(await (await fetch('lib/fonts/NotoNaskhArabic.woff2')).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); A._fc = `@font-face{font-family:"NotoNaskhEmbedded";src:url(data:font/woff2;base64,${btoa(s)}) format("woff2")}`; } catch (e) { A._fc = ''; }
+  return A._fc;
+};
 A.htmlToPdf = async (inner, prog) => {
   const W = 794, H = 1123, M = 56, CW = W - 2 * M, CH = H - 2 * M, LH = 26;
-  const css = `.d{position:relative;font-family:Inter,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,Arial,sans-serif;font-size:15px;line-height:${LH}px;color:#111;width:${CW}px;overflow-wrap:anywhere}.d p{margin:0 0 ${LH / 2}px}.d h1,.d h2,.d h3,.d h4{line-height:1.5;margin:0 0 12px}.d table{border-collapse:collapse;width:100%}.d td,.d th{border:1px solid #999;padding:4px 6px;vertical-align:top}.d img{max-width:100%;height:auto}.d ul,.d ol{margin:0 0 13px;padding-inline-start:28px}`;
-  const host = document.createElement('div'); host.style.cssText = `position:fixed;left:-20000px;top:0;width:${CW}px;visibility:hidden`; host.innerHTML = `<style>${css}</style><div class="d" dir="auto">${inner}</div>`; document.body.appendChild(host); const d = $('.d', host);
+  const css = `.d{position:relative;font-family:"NotoNaskhEmbedded",Inter,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,Arial,sans-serif;font-size:15px;line-height:${LH}px;color:#111;width:${CW}px;overflow-wrap:anywhere}.d p{margin:0 0 ${LH / 2}px}.d h1,.d h2,.d h3,.d h4{line-height:1.5;margin:0 0 12px}.d table{border-collapse:collapse;width:100%}.d td,.d th{border:1px solid #999;padding:4px 6px;vertical-align:top}.d img{max-width:100%;height:auto}.d ul,.d ol{margin:0 0 13px;padding-inline-start:28px}`;
+  const fcss = await A.arFontCss(); const host = document.createElement('div'); host.style.cssText = `position:fixed;left:-20000px;top:0;width:${CW}px;visibility:hidden`; host.innerHTML = `<style>${fcss}${css}</style><div class="d" dir="auto">${inner}</div>`; document.body.appendChild(host); const d = $('.d', host); if (fcss) await document.fonts.load('16px "NotoNaskhEmbedded"', 'اب').catch(() => {});
   try {
     await Promise.all($$('img', d).map((i) => (i.complete ? 1 : new Promise((r) => (i.onload = i.onerror = r)))));
     const total = d.scrollHeight, blocks = [...d.children].map((c) => ({ b: c.offsetTop + c.offsetHeight })); const cuts = []; let s = 0;
@@ -60,7 +83,7 @@ A.htmlToPdf = async (inner, prog) => {
     const xml = new XMLSerializer().serializeToString(d); const out = await PDFLib.PDFDocument.create();
     for (const [n, [a, b]] of cuts.entries()) {
       prog && prog(`Page ${n + 1} of ${cuts.length}`, (n + 1) / cuts.length);
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;background:#fff;position:relative;overflow:hidden"><style>${css}</style><div style="position:absolute;left:${M}px;top:${M}px;width:${CW}px;height:${b - a}px;overflow:hidden"><div style="position:relative;top:${-a}px;width:${CW}px">${xml}</div></div></div></foreignObject></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;background:#fff;position:relative;overflow:hidden"><style>${fcss}${css}</style><div style="position:absolute;left:${M}px;top:${M}px;width:${CW}px;height:${b - a}px;overflow:hidden"><div style="position:relative;top:${-a}px;width:${CW}px">${xml}</div></div></div></foreignObject></svg>`;
       const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
       const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; c.getContext('2d').drawImage(im, 0, 0, W * 2, H * 2);
       const jb = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92)); if (!jb) throw new Error('canvas tainted');
@@ -74,16 +97,24 @@ const textToHtml = (t) => t.replace(/\r\n?/g, '\n').split('\n').map((l) => `<p d
 /* ---------- Safe merge: after building, every page is checked; a page that came out blank is replaced by a rendered image of the original ---------- */
 const ink = async (pdf, n) => { const p = await pdf.getPage(n), vp = p.getViewport({ scale: 0.3 }); const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: vp }).promise; const d = x.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) k++; return k / (c.width * c.height); };
 A.mergeSafe = async (files, prog) => {
-  const { PDFDocument } = PDFLib; const out = await PDFDocument.create(), docs = [], map = [];
-  for (const f of files) docs.push(await PDFDocument.load(await f.blob.arrayBuffer()));
+  const { PDFDocument } = PDFLib; const out = await PDFDocument.create(), docs = [], map = [], offs = [], trees = []; let off = 0;
+  for (const f of files) { const d = await PDFDocument.load(await f.blob.arrayBuffer()); docs.push(d); offs.push(off); off += d.getPageCount(); }
+  /* every file's own bookmarks go under one entry named after the file (page numbers shifted) */
+  const shift = (nodes, o) => nodes.map((n) => ({ ...n, page: n.page ? n.page + o : n.page, children: shift(n.children || [], o) }));
+  for (const [k, f] of files.entries()) { let tr = []; try { const js = await A.loadPdfJs(f.blob); tr = await A.ol.fromPdfjs(js); if (f.rec) tr = A.ol.sync(f.rec, tr); js.destroy(); } catch (e) { tr = []; } trees.push({ title: baseOf(f.name), page: offs[k] + 1, children: shift(A.ol.clone(tr), offs[k]) }); }
+  docs.forEach((d, k) => A.links.prepare(d, offs[k]));
   for (const [k, d] of docs.entries()) (await out.copyPages(d, d.getPageIndices())).forEach((p, j) => { out.addPage(p); map.push([k, j]); });
-  let bytes = await out.save(), fixed = 0;
+  const finish = async (doc) => { const all = new Map(Array.from({ length: off }, (_, i) => [i, i])); A.links.finalize(doc, all, () => null); A.ol.write(doc, trees); return doc.save(); };
+  let bytes = await finish(out), fixed = 0;
   try {
-    const outJs = await pdfjsLib.getDocument({ data: bytes.slice(), cMapUrl: 'lib/cmaps/', cMapPacked: true, standardFontDataUrl: 'lib/standard_fonts/' }).promise; const srcJs = []; const bad = new Set();
+    const outJs = await pdfjsLib.getDocument({ data: bytes.slice(), ...A.PDFOPTS }).promise; const srcJs = []; const bad = new Set();
     for (let i = 0; i < map.length; i++) { prog && prog(`Checking page ${i + 1} of ${map.length}`, (i + 1) / map.length); const [k, j] = map[i]; if ((await ink(outJs, i + 1)) < 0.0005) { srcJs[k] = srcJs[k] || (await A.loadPdfJs(files[k].blob)); if ((await ink(srcJs[k], j + 1)) > 0.002) bad.add(i); } }
-    if (bad.size) {
-      const o2 = await PDFDocument.create(); for (let i = 0; i < map.length; i++) { const [k, j] = map[i]; if (bad.has(i)) await A.rasterPage(o2, srcJs[k], j + 1, 2, 0.9); else { const [p] = await o2.copyPages(docs[k], [j]); o2.addPage(p); } }
-      bytes = await o2.save(); fixed = bad.size;
+    if (bad.size) { /* a page came out blank: replace just that page by a picture of the original, keep everything else (links and bookmarks too) */
+      const fixedDoc = await PDFDocument.load(bytes), pgs = fixedDoc.getPages(), rep = await PDFDocument.create();
+      for (const i of bad) { const [k, j] = map[i]; await A.rasterPage(rep, srcJs[k], j + 1, 2, 0.9); }
+      const sub = [...bad]; const copies = await fixedDoc.copyPages(await PDFDocument.load(await rep.save()), sub.map((_, n) => n));
+      sub.forEach((i, n) => { const old = pgs[i], annots = old.node.Annots(); fixedDoc.removePage(i); fixedDoc.insertPage(i, copies[n]); void annots; });
+      bytes = await fixedDoc.save(); fixed = bad.size;
     }
   } catch (e) { console.warn('merge check skipped', e); }
   return { bytes, fixed };
@@ -107,6 +138,7 @@ A.convDlg = async (title, f, o = {}) => {
   });
   if (r.k !== 'ok') return null; const v = r.v;
   if (v.mode !== 'text' && v.engine === 'ai' && !A.ai.get().key) { if (!(await A.aiDlg())) { A.toast('AI needs an API key — use the Offline engine or add a key'); return null; } }
+  if (v.mode !== 'text' && v.engine === 'ai' && !A._aiOk) { if (!(await A.confirm(`Page images will be sent over the internet to ${A.ai.name()} for text recognition. Continue?`, 'Send'))) return null; A._aiOk = true; }
   return v;
 };
 A.extractText = async (pdf, o, b) => {
@@ -151,7 +183,7 @@ const textOut = async (f, title, fmt) => {
   } finally { b.done(); A.ocrDone(); }
 };
 
-const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); A.toast('Something went wrong'); } };
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); A.toast(e && e.name === 'SecurityError' ? 'This browser cannot render pages for conversion — please use Chrome or Edge.' : e && e.userMsg ? e.userMsg : 'Something went wrong: ' + String((e && e.message) || e).slice(0, 120), 5000); } };
 const segSet = (o, id, attr) => ($(id, o).onclick = (e) => { const x = e.target.closest('button'); if (x) $$(id + ' button', o).forEach((y) => y.classList.toggle('on', y === x)); });
 
 A.tools = {
@@ -162,7 +194,7 @@ A.tools = {
   /* ----- Word → PDF ----- */
   word2pdf: guard(async () => {
     const [f] = await A.pickLib({ multiple: false, title: 'Choose a Word file (.docx)', exts: ['docx'], accept: '.docx' }); if (!f) return; const b = A.busy('Converting…');
-    try { const r = await mammoth.convertToHtml({ arrayBuffer: await f.blob.arrayBuffer() }); const blob = await A.htmlToPdf(r.value.replace(/href="\s*javascript:[^"]*"/gi, ''), (m, p) => b.set(m, p)); b.done(); await A.deliver(baseOf(f.name) + '.pdf', blob); } finally { b.done(); }
+    try { const r = await mammoth.convertToHtml({ arrayBuffer: await f.blob.arrayBuffer() }); const blob = await A.htmlToPdf(A.cleanHtml(r.value), (m, p) => b.set(m, p)); b.done(); await A.deliver(baseOf(f.name) + '.pdf', blob); } finally { b.done(); }
   }),
   /* ----- Text → PDF (type or paste) ----- */
   text2pdf: guard(async () => {
@@ -203,14 +235,14 @@ A.tools = {
       actions: [{ k: 'c', label: 'Cancel' }, { k: 'ok', label: 'Save', p: 1 }], onOpen: (o) => { segSet(o, '#fm'); segSet(o, '#sc'); $('#q', o).oninput = (e) => ($('#qv', o).textContent = e.target.value); }, collect: (o) => ({ f: $('#fm .on', o).dataset.f, q: +$('#q', o).value / 100, s: +$('#sc .on', o).dataset.s }) });
     if (r.k !== 'ok') return; const b = A.busy('Converting…'); const ext = r.v.f === 'jpeg' ? 'jpg' : r.v.f;
     try {
-      const o = await A.openPw(f.blob); if (!o) { b.done(); return; } const pdf = o.pdf, zip = new JSZip(); let probe = await new Promise((rs) => { const c = document.createElement('canvas'); c.width = c.height = 2; c.toBlob(rs, 'image/' + r.v.f); });
+      const o = await A.openPw(f.blob); if (!o) { b.done(); return; } const pdf = o.pdf; let zip = new JSZip(), part = 1, inPart = 0; const multi = pdf.numPages > 40; const flush = async () => { b.set('Packing files…', 1); const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' }); A.download(baseOf(f.name) + (multi ? '-images-part' + part++ : '-images') + '.zip', blob); zip = new JSZip(); inPart = 0; if (multi) await sleep(500); }; let probe = await new Promise((rs) => { const c = document.createElement('canvas'); c.width = c.height = 2; c.toBlob(rs, 'image/' + r.v.f); });
       if (r.v.f === 'webp' && probe && probe.type !== 'image/webp') { b.done(); return A.toast('WebP is not supported by this browser — choose PNG or JPG'); }
       for (let i = 1; i <= pdf.numPages; i++) {
-        b.set(`Page ${i} of ${pdf.numPages}`, i / pdf.numPages); const p = await pdf.getPage(i); let sc = r.v.s; const v0 = p.getViewport({ scale: 1 }); if (v0.width * v0.height * sc * sc > 20e6) sc = Math.sqrt(20e6 / (v0.width * v0.height));
+        b.set(`Page ${i} of ${pdf.numPages}`, i / pdf.numPages); const p = await pdf.getPage(i); let sc = r.v.s; const v0 = p.getViewport({ scale: 1 }); if (v0.width * v0.height * sc * sc > 12e6) sc = Math.sqrt(12e6 / (v0.width * v0.height));
         const v = p.getViewport({ scale: sc }), c = document.createElement('canvas'); c.width = Math.floor(v.width); c.height = Math.floor(v.height); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-        await p.render({ canvasContext: x, viewport: v }).promise; zip.file(`page-${String(i).padStart(3, '0')}.${ext}`, await new Promise((rs) => c.toBlob(rs, 'image/' + r.v.f, r.v.q))); c.width = c.height = 0;
+        await p.render({ canvasContext: x, viewport: v }).promise; zip.file(`page-${String(i).padStart(3, '0')}.${ext}`, await new Promise((rs) => c.toBlob(rs, 'image/' + r.v.f, r.v.q))); c.width = c.height = 0; if (++inPart >= 40 && i < pdf.numPages) await flush();
       }
-      b.set('Packing files…', 1); const blob = await zip.generateAsync({ type: 'blob' }); b.done(); A.download(baseOf(f.name) + '-images.zip', blob); A.toast('Images saved as a ZIP file');
+      await flush(); b.done(); A.toast(multi ? 'Images saved as several ZIP files (allow multiple downloads if the browser asks)' : 'Images saved as a ZIP file', 4000);
     } finally { b.done(); }
   }),
   /* ----- Merge ----- */
@@ -227,7 +259,7 @@ A.tools = {
   split: guard(async (pre) => {
     const jobs = [], opened = [];
     const el = document.createElement('div'); el.className = 'screen';
-    el.innerHTML = `<header class="top"><button class="ib" data-s="back">${A.ic('back')}</button><div class="ttl" style="font-size:18px">Split PDF</div><button class="ib" data-s="addfile" title="Use another file">${A.ic('open')}</button><button class="ib" data-s="add" style="color:var(--pri)">${A.ic('plus')}</button></header><div class="sbody" style="padding-bottom:110px"></div><div style="position:absolute;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:var(--bg)"><button class="btn p" data-s="go" style="width:100%;padding:15px">Split</button></div>`;
+    el.innerHTML = `<header class="top"><button class="ib" data-s="back">${A.ic('back')}</button><div class="ttl" style="font-size:18px">Split PDF</div><button class="ib" data-s="add" style="color:var(--pri)">${A.ic('plus')}</button></header><div class="sbody" style="padding-bottom:110px"></div><div style="position:absolute;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:var(--bg)"><button class="btn p" data-s="go" style="width:100%;padding:15px">Split</button></div>`;
     const body = $('.sbody', el), goBtn = $('[data-s=go]', el);
     const render = () => {
       body.innerHTML = jobs.length ? jobs.map((j, i) => `<div class="card" data-j="${j.id}"><div class="ch"><span class="badge b-pdf" style="width:38px;height:38px;border-radius:12px;margin-right:6px">PDF</span><span class="cn">${esc(j.name)}</span><button class="ib" data-s="rename">${A.ic('edit')}</button><button class="ib" data-s="pick">${A.ic('pages')}</button><button class="ib" data-s="remove" style="color:var(--danger)">${A.ic('trash')}</button></div><div class="cs">${j.sel.size} page(s) from ${esc(j.src.name)}</div></div>`).join('') : `<div class="empty">${A.ic('split')}<br>Tap <b>+</b> to choose a file and its pages</div>`;
@@ -235,33 +267,37 @@ A.tools = {
     };
     const pickPages = (src, init, title) => new Promise((resolve) => {
       const sel = new Set(init || []); let done = false; const pe = document.createElement('div'); pe.className = 'screen';
-      pe.innerHTML = `<header class="top"><button class="ib" data-p="back">${A.ic('back')}</button><div class="ttl" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</div><button class="btn p" data-p="done" style="flex:none;min-width:0;padding:10px 20px">Done</button></header><div class="sbody" style="padding-top:0"><div style="display:flex;align-items:center;gap:10px;padding:4px 4px 8px"><button class="chip" data-p="all">Select all</button><span class="cs" data-p="cnt" style="color:var(--tx2);font-size:13px"></span></div><div class="pgrid">${Array.from({ length: src.n }, (_, i) => `<div class="pt" data-i="${i}"><canvas data-i="${i}"></canvas><span class="n">${i + 1}</span><span class="ck">${A.ic('check')}</span></div>`).join('')}</div></div>`;
+      pe.innerHTML = `<header class="top"><button class="ib" data-p="back">${A.ic('back')}</button><div class="ttl" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</div><button class="chip" data-p="rng" style="flex:none;margin:0 6px;color:var(--pri);font-weight:600">Split</button><button class="btn p" data-p="done" style="flex:none;min-width:0;padding:10px 20px">Done</button></header><div class="sbody" style="padding-top:0"><div style="display:flex;align-items:center;gap:10px;padding:4px 4px 8px"><button class="chip" data-p="all">Select all</button><button class="chip" data-p="typ">Type pages</button><span class="cs" data-p="cnt" style="color:var(--tx2);font-size:13px"></span></div><div class="pgrid">${Array.from({ length: src.n }, (_, i) => `<div class="pt" data-i="${i}"><canvas data-i="${i}"></canvas><span class="n">${i + 1}</span><span class="ck"><i>${A.ic('check')}</i></span></div>`).join('')}</div></div>`;
       const io = new IntersectionObserver((es) => es.forEach(async (e) => { if (!e.isIntersecting) return; const cv = e.target; io.unobserve(cv); A.paintThumb(cv, await src.thumb(+cv.dataset.i)); }), { root: $('.sbody', pe), rootMargin: '300px' });
       const upd = () => { $$('.pt', pe).forEach((t) => t.classList.toggle('sel', sel.has(+t.dataset.i))); $('[data-p=cnt]', pe).textContent = `${sel.size} of ${src.n} selected`; $('[data-p=all]', pe).textContent = sel.size === src.n ? 'Deselect all' : 'Select all'; };
-      pe.addEventListener('click', (e) => {
-        const t = e.target.closest('.pt'); if (t) { const i = +t.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); return upd(); }
+      const ps = A.paintSelect($('.pgrid', pe), { tile: '.pt', handle: '.ck', bodyToo: true, scroller: $('.sbody', pe), idOf: (t) => +t.dataset.i, isSel: (i) => sel.has(i), setSel: (i, on) => { on ? sel.add(i) : sel.delete(i); upd(); } });
+      pe.addEventListener('click', async (e) => {
+        if (ps.recent()) return; const t = e.target.closest('.pt'); if (t) { const i = +t.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); return upd(); }
         const b = e.target.closest('[data-p]'); if (!b) return; const a = b.dataset.p;
         if (a === 'back') A.pop(); else if (a === 'all') { if (sel.size === src.n) sel.clear(); else for (let i = 0; i < src.n; i++) sel.add(i); upd(); }
+        else if (a === 'typ') { const r = await A.rangeDlg({ title: 'Type the pages', n: src.n, init: A.rangeText(sel), both: false, ok: 'Select' }); if (r) { sel.clear(); r.groups.forEach((g) => g.pages.forEach((i) => sel.add(i))); upd(); } }
+        else if (a === 'rng') { const r = await A.rangeDlg({ title: 'Split into files', n: src.n, init: A.rangeText(sel), mode: 'sep', ok: 'Split' }); if (r) { done = true; resolve({ groups: r.groups, mode: r.mode }); A.pop(); } }
         else if (a === 'done') { if (!sel.size) return A.toast('Select at least one page'); done = true; resolve(new Set(sel)); A.pop(); }
       });
-      A.push(pe, () => { io.disconnect(); if (!done) resolve(null); }); $$('canvas', pe).forEach((c) => io.observe(c)); upd();
+      A.push(pe, () => { ps.destroy(); io.disconnect(); if (!done) resolve(null); }); $$('canvas', pe).forEach((c) => io.observe(c)); upd();
     });
     const openSrc = async (f) => { let pdf; try { pdf = await A.loadPdfJs(f.blob); } catch (e) { A.toast(`${f.name}: cannot open (protected?)`); return null; } opened.push(pdf); return { name: f.name, blob: f.blob, pdf, n: pdf.numPages, bytes: new Uint8Array(await f.blob.arrayBuffer()), thumb: A.thumbCache(pdf, 110) }; };
     let cur = null; /* the file you are working on: "+" always returns to its pages */
     const addFlow = async (pickNew, file) => {
       if (pickNew || !cur) { const f = file || (await A.pickPdfs(false, 'Choose a PDF to take pages from'))[0]; if (!f) return false; const src = await openSrc(f); if (!src) return false; cur = src; }
       const sel = await pickPages(cur, [], `Select pages — ${cur.name}`); if (!sel) return false;
+      if (sel.groups) { if (sel.mode === 'one') jobs.push({ id: uid().slice(0, 8), name: pdfName(baseOf(cur.name) + '-part' + (jobs.length + 1)), src: cur, sel: new Set(sel.groups.flatMap((g) => g.pages)) }); else sel.groups.forEach((g) => jobs.push({ id: uid().slice(0, 8), name: pdfName(`${baseOf(cur.name)}-p${g.label}`), src: cur, sel: new Set(g.pages) })); render(); return true; }
       jobs.push({ id: uid().slice(0, 8), name: pdfName(baseOf(cur.name) + '-part' + (jobs.length + 1)), src: cur, sel }); render(); return true;
     };
     el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return; const a = b.dataset.s, card = e.target.closest('.card'), j = card && jobs.find((x) => x.id === card.dataset.j);
-      if (a === 'back') A.pop(); else if (a === 'add') await addFlow(false); else if (a === 'addfile') await addFlow(true);
+      if (a === 'back') A.pop(); else if (a === 'add') await addFlow(false);
       else if (a === 'rename' && j) { const n = await A.renameDlg(j.name, 'Output file name'); if (n) { j.name = n; render(); } }
-      else if (a === 'pick' && j) { const sel = await pickPages(j.src, [...j.sel], `Select pages — ${j.src.name}`); if (sel) { j.sel = sel; render(); } }
+      else if (a === 'pick' && j) { const sel = await pickPages(j.src, [...j.sel], `Select pages — ${j.src.name}`); if (sel && !sel.groups) { j.sel = sel; render(); } }
       else if (a === 'remove' && j) { jobs.splice(jobs.indexOf(j), 1); render(); }
       else if (a === 'go' && jobs.length) {
         const bz = A.busy('Splitting…');
-        try { for (const [k, x] of jobs.entries()) { bz.set(`${x.name} (${k + 1}/${jobs.length})`, k / jobs.length); const items = [...x.sel].sort((p, q) => p - q).map((i) => ({ src: i, rot: 0 })); await A.saveBlob(x.name, new Blob([await A.rebuildPdf(x.src.bytes, items)], { type: 'application/pdf' })); } bz.done(); A.toast(`${jobs.length} file(s) saved to My Files`, 3000); A.pop(); } catch (err) { bz.done(); console.error(err); A.toast('Splitting failed'); }
+        try { for (const [k, x] of jobs.entries()) { bz.set(`${x.name} (${k + 1}/${jobs.length})`, k / jobs.length); const items = [...x.sel].sort((p, q) => p - q).map((i) => ({ src: i, rot: 0 })); const rr = await A.rebuildFull(x.src.bytes, items, { tree: await A.ol.fromPdfjs(x.src.pdf) }); await A.saveBlob(x.name, new Blob([rr.bytes], { type: 'application/pdf' })); } bz.done(); A.toast(`${jobs.length} file(s) saved to My Files`, 3000); A.pop(); } catch (err) { bz.done(); console.error(err); A.toast('Splitting failed'); }
       }
     });
     A.push(el, () => opened.forEach((p) => p.destroy())); render();
@@ -270,10 +306,10 @@ A.tools = {
   /* ----- Compress ----- */
   compress: guard(async (pre) => {
     const f = pre || (await A.pickPdfs(false, 'Choose a PDF'))[0]; if (!f) return;
-    const r = await A.modal({ title: 'Compress PDF', body: `<div class="seg" id="cl" style="flex-direction:column"><button data-l="0" class="on">Light — keeps text selectable</button><button data-l="1">Medium — good quality images</button><button data-l="2">Strong — smallest size</button></div><div style="font-size:12px;color:var(--tx2);margin-top:12px;line-height:1.7">Medium and Strong turn pages into images, so the text can no longer be selected.</div><label class="lbl">File name</label><input id="cn" value="${esc(baseOf(f.name))}-compressed">`, actions: [{ k: 'c', label: 'Cancel' }, { k: 'ok', label: 'Save', p: 1 }], onOpen: (o) => segSet(o, '#cl'), collect: (o) => ({ l: +$('#cl .on', o).dataset.l, n: $('#cn', o).value }) });
+    const r = await A.modal({ title: 'Compress PDF', body: `<div class="seg" id="cl" style="flex-direction:column"><button data-l="0" class="on">Light — repackages only (often saves little)</button><button data-l="1">Medium — good quality images</button><button data-l="2">Strong — smallest size</button></div><div style="font-size:12px;color:var(--tx2);margin-top:12px;line-height:1.7">Medium and Strong turn pages into images, so the text can no longer be selected. Links and bookmarks are kept.</div><label class="lbl">File name</label><input id="cn" value="${esc(baseOf(f.name))}-compressed">`, actions: [{ k: 'c', label: 'Cancel' }, { k: 'ok', label: 'Save', p: 1 }], onOpen: (o) => segSet(o, '#cl'), collect: (o) => ({ l: +$('#cl .on', o).dataset.l, n: $('#cn', o).value }) });
     if (r.k !== 'ok') return; const b = A.busy('Compressing…');
     try {
-      let bytes; if (r.v.l === 0) { const d = await PDFLib.PDFDocument.load(await f.blob.arrayBuffer()); bytes = await d.save({ useObjectStreams: true }); } else { const o = await A.openPw(f.blob); if (!o) { b.done(); return; } bytes = await A.rasterize(o.pdf, r.v.l === 1 ? 1.5 : 1.0, r.v.l === 1 ? 0.6 : 0.45, (m, p) => b.set(m, p)); }
+      let bytes; if (r.v.l === 0) { const d = await PDFLib.PDFDocument.load(await f.blob.arrayBuffer()); bytes = await d.save({ useObjectStreams: true }); } else { const o = await A.openPw(f.blob); if (!o) { b.done(); return; } bytes = await A.rasterize(o.pdf, r.v.l === 1 ? 1.5 : 1.0, r.v.l === 1 ? 0.6 : 0.45, (m, p) => b.set(m, p), await keepOf(o.pdf, f.rec)); }
       b.done(); const blob = new Blob([bytes], { type: 'application/pdf' }), pct = Math.round((1 - blob.size / f.blob.size) * 100);
       if (blob.size >= f.blob.size && !(await A.confirm(`The size did not shrink (${fmtSize(f.blob.size)} → ${fmtSize(blob.size)}). Save anyway?`, 'Save'))) return;
       const name = pdfName(r.v.n, 'compressed'); await A.saveBlob(name, blob); A.toast(pct > 0 ? `Saved — ${pct}% smaller (${fmtSize(f.blob.size)} → ${fmtSize(blob.size)})` : 'Saved', 3600);
@@ -287,8 +323,9 @@ A.tools = {
       const pw = await A.prompt('Enter the password to remove the lock', '', { type: 'password' }); if (pw == null) return; let blob; try { blob = await A.crypto.dec(f.rec, pw); } catch (e) { return A.toast('Wrong password'); }
       f.rec.blob = blob; delete f.rec.enc; f.rec.size = blob.size; f.rec._n = undefined; await A.lib.save(f.rec); return A.toast('Protection removed'); }
     const o = await A.openPw(f.blob); if (!o) return A.toast('Could not open the file'); if (!o.prot) return A.toast('This file is not password protected');
+    if (!(await A.confirm('To remove the password, the pages are rebuilt as images: text can no longer be selected in the new copy. Links and bookmarks are kept. Your original stays untouched. Continue?', 'Continue'))) return;
     const b = A.busy('Removing protection…');
-    try { const bytes = await A.rasterize(o.pdf, 2, 0.85, (m, p) => b.set(m, p)); b.done(); await A.saveBlob(baseOf(f.name) + '-unlocked.pdf', new Blob([bytes], { type: 'application/pdf' })); A.toast('Saved unlocked copy (pages are now images)', 3600); } finally { b.done(); }
+    try { const bytes = await A.rasterize(o.pdf, 2, 0.85, (m, p) => b.set(m, p), await keepOf(o.pdf, null)); b.done(); await A.saveBlob(baseOf(f.name) + '-unlocked.pdf', new Blob([bytes], { type: 'application/pdf' })); A.toast('Saved unlocked copy (pages are now images)', 3600); } finally { b.done(); }
   }),
   /* ----- Edit PDF (shortcut) ----- */
   editpdf: guard(async () => { const [f] = await A.pickPdfs(false, 'Choose a PDF to edit'); if (!f) return; const rec = f.rec || (await A.saveBlob(f.name, f.blob)); A.openFile(rec.id, { edit: true }); }),

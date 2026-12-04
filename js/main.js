@@ -1,6 +1,8 @@
 'use strict';
 /* ===== نقطة التشغيل ===== */
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
+/* safety net: the splash can never stay forever, even if start-up fails */
+setTimeout(() => { const b = document.querySelector('#boot'); b && b.remove(); }, 5000);
 A.applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', A.applyTheme);
 
@@ -20,10 +22,21 @@ async function importShared() {
 
 // ask the browser not to auto-delete the app's stored files
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((ok) => (A.persisted = ok)).catch(() => {});
-// tell the user when a new version of the app has been installed
+// a new version waits until the person agrees (or all app windows are closed) — the page is never swapped under their feet
 if ('serviceWorker' in navigator) {
-  const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', async () => { if (!had) return; if (A.V && A.V.dirty) return A.toast('Update installed — it applies next time you open the app', 4200); if (await A.confirm('A new version of the app is ready. Reload now?', 'Reload')) location.reload(); });
+  let reloading = false; const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading || !had) return; reloading = true; location.reload(); });
+  A.offerUpdate = async (reg) => {
+    if (!reg || !reg.waiting || !navigator.serviceWorker.controller || A._offering) return; A._offering = true;
+    try {
+      if (A.V && A.V.dirty) return A.toast('Update ready — it applies the next time you open the app', 4200);
+      if (await A.confirm('A new version of the app is ready. Reload now?', 'Reload')) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    } finally { A._offering = false; }
+  };
+  navigator.serviceWorker.ready.then((r) => {
+    A.offerUpdate(r); r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed') A.offerUpdate(r); }); });
+    if (navigator.onLine && r.active) r.active.postMessage({ type: 'CACHE_OPTIONAL' }); /* OCR models and font files are stored in the background */
+  }).catch(() => {});
 }
 // look for a new version of the app now and then (on start, and whenever the app comes back to the screen)
 A.checkUpdate = async (manual) => {
@@ -37,7 +50,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && A.lib.src && A.lib.src.length && Date.now() - (A.lib.lastScan || 0) > 15000) { A.lib.lastScan = Date.now(); A.lib.refreshDev(); } });
 
 (async function init() {
-  await A.lib.reload(); A.lib.build(); A.lib.render(); A.lib.lastScan = Date.now(); A.lib.refreshDev();
+  try { await A.lib.reload(); } catch (e) { console.error(e); setTimeout(() => A.toast('Storage is not available in this browser mode — files cannot be saved', 6500), 700); }
+  A.lib.build(); A.g && A.g.start(); A.lib.render(); A.lib.lastScan = Date.now(); A.lib.refreshDev();
   history.replaceState({ d: 0 }, '');
   // فتح الملفات من نظام التشغيل (File Handling API)
   if ('launchQueue' in window) launchQueue.setConsumer(async (p) => { if (!p.files || !p.files.length) return; const fs = []; for (const h of p.files) fs.push(await h.getFile()); const rs = await A.addFiles(fs, null); if (rs[0]) A.openFile(rs[0].id); });

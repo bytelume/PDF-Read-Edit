@@ -1,11 +1,11 @@
 {
   "id": "./",
-  "name": "PDF Reader - PDF Editor",
-  "short_name": "PDF Reader",
+  "name": "PDF Read&Edit",
+  "short_name": "Read&Edit",
   "description": "Read, edit, convert and organize PDF files fully offline",
   "lang": "en",
   "dir": "ltr",
-  "start_url": "./?source=pwa",
+  "start_url": "./app.html?source=pwa",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
@@ -46,7 +46,7 @@
     {
       "name": "Merge PDF",
       "short_name": "Merge",
-      "url": "./?tool=merge",
+      "url": "./app.html?tool=merge",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -57,7 +57,7 @@
     {
       "name": "Organize pages",
       "short_name": "Organize",
-      "url": "./?tool=pages",
+      "url": "./app.html?tool=pages",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -68,7 +68,7 @@
     {
       "name": "PDF to Word",
       "short_name": "PDF→Word",
-      "url": "./?tool=pdf2word",
+      "url": "./app.html?tool=pdf2word",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -79,7 +79,7 @@
     {
       "name": "Images to PDF",
       "short_name": "Images→PDF",
-      "url": "./?tool=img2pdf",
+      "url": "./app.html?tool=img2pdf",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -90,16 +90,23 @@
   ],
   "file_handlers": [
     {
-      "action": "./",
+      "action": "./app.html",
       "accept": {
         "application/pdf": [
           ".pdf"
         ],
         "text/plain": [
-          ".txt"
+          ".txt",
+          ".md"
         ],
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
           ".docx"
+        ],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+          ".xlsx"
+        ],
+        "text/csv": [
+          ".csv"
         ]
       }
     }
@@ -114,9 +121,15 @@
           "name": "files",
           "accept": [
             "application/pdf",
-            ".pdf",
             "text/plain",
+            "text/markdown",
+            "text/csv",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ".pdf",
             ".txt",
+            ".md",
             ".docx",
             ".xlsx",
             ".pptx",
@@ -125,5 +138,11 @@
         }
       ]
     }
+  },
+  "launch_handler": {
+    "client_mode": [
+      "navigate-existing",
+      "auto"
+    ]
   }
 }

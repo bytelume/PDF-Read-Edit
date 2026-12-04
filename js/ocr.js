@@ -3,23 +3,31 @@
    The app never uses the internet unless you choose "AI" as the engine and save an API key. */
 
 const AIDEF = { openai: { name: 'OpenAI (ChatGPT)', model: 'gpt-5.5', host: 'api.openai.com' }, gemini: { name: 'Google Gemini', model: 'gemini-3.5-flash', host: 'generativelanguage.googleapis.com' }, claude: { name: 'Anthropic Claude', model: 'claude-sonnet-5-5', host: 'api.anthropic.com' } };
-A.ai = { get: () => Object.assign({ provider: 'openai', key: '', model: '' }, JSON.parse(localStorage.getItem('ai3') || '{}')), set: (v) => localStorage.setItem('ai3', JSON.stringify(v)) };
+const jget = (st, k) => { try { return JSON.parse(st.getItem(k) || '{}'); } catch (e) { return {}; } };
+/* the key is kept only for this session unless the person ticks "Remember"; provider and model are always remembered */
+A.ai = {
+  get: () => Object.assign({ provider: 'openai', key: '', model: '' }, jget(localStorage, 'ai3'), jget(sessionStorage, 'ai3s')),
+  rem: () => !!jget(localStorage, 'ai3').key,
+  name: () => AIDEF[A.ai.get().provider].name,
+  set: (v, remember) => { localStorage.setItem('ai3', JSON.stringify({ provider: v.provider, model: v.model, key: remember ? v.key : '' })); sessionStorage.setItem('ai3s', JSON.stringify(remember ? {} : { key: v.key })); },
+};
 const AI_PROMPT = 'Transcribe all the text on this page exactly as written, in its original language. Keep paragraph breaks. Use Markdown: "#" for titles/headings, "-" for lists, and Markdown tables where the page has tables. Arabic must stay in its correct logical right-to-left order. Do not translate, summarize or add any commentary. If the page contains no text, return nothing.';
 
 A.aiDlg = async () => {
   let cfg = A.ai.get();
   const r = await A.modal({
     title: 'AI text recognition', mid: true,
-    body: `<div style="font-size:13px;color:var(--tx2);line-height:1.7;margin-bottom:6px">Optional. Gives the best result for scanned books and Arabic. When you pick the “AI” engine, the <b>page images are sent to the provider you choose</b> (internet required). Your key is stored only on this device.</div>
+    body: `<div style="font-size:13px;color:var(--tx2);line-height:1.7;margin-bottom:6px">Optional. Gives the best result for scanned books and Arabic. When you pick the “AI” engine, the <b>page images are sent to the provider you choose</b> (internet required). The key never leaves this device except in the request to the provider you chose.</div>
     <label class="lbl">Provider</label><div class="seg" id="ap">${Object.entries(AIDEF).map(([k, v]) => `<button data-p="${k}" class="${cfg.provider === k ? 'on' : ''}">${v.name}</button>`).join('')}</div>
     <label class="lbl">API key</label><input id="ak" type="password" value="${esc(cfg.key)}" placeholder="Paste your API key" autocomplete="off">
-    <label class="lbl">Model <small>(leave empty for the default)</small></label><input id="am" value="${esc(cfg.model)}" placeholder="${esc(AIDEF[cfg.provider].model)}" dir="ltr">`,
+    <label class="lbl">Model <small>(leave empty for the default)</small></label><input id="am" value="${esc(cfg.model)}" placeholder="${esc(AIDEF[cfg.provider].model)}" dir="ltr">
+    <label class="pk" style="margin-top:12px"><input type="checkbox" id="arem" ${A.ai.rem() ? 'checked' : ''}><span>Remember the key on this device<br><small style="color:var(--tx2)">Off = the key is forgotten when you close the app</small></span></label>`,
     actions: [{ k: 'c', label: 'Close' }, { k: 'rm', label: 'Remove key', d: 1 }, { k: 'ok', label: 'Save', p: 1 }],
     onOpen: (o) => { $('#ap', o).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; cfg.provider = b.dataset.p; $$('#ap button', o).forEach((x) => x.classList.toggle('on', x === b)); $('#am', o).placeholder = AIDEF[cfg.provider].model; }; },
-    collect: (o) => ({ provider: cfg.provider, key: $('#ak', o).value.trim(), model: $('#am', o).value.trim() }),
+    collect: (o) => ({ provider: cfg.provider, key: $('#ak', o).value.trim(), model: $('#am', o).value.trim(), remember: $('#arem', o).checked }),
   });
-  if (r.k === 'ok') { A.ai.set(r.v); A.toast(r.v.key ? 'AI settings saved' : 'No key entered'); return !!r.v.key; }
-  if (r.k === 'rm') { A.ai.set({ provider: cfg.provider, key: '', model: '' }); A.toast('API key removed'); }
+  if (r.k === 'ok') { A.ai.set(r.v, r.v.remember); A.toast(r.v.key ? 'AI settings saved' : 'No key entered'); return !!r.v.key; }
+  if (r.k === 'rm') { A.ai.set({ provider: cfg.provider, key: '', model: '' }, true); A.toast('API key removed'); }
   return false;
 };
 

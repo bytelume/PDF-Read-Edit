@@ -2,7 +2,7 @@
 /* ===== Core utilities — no network access anywhere in this code ===== */
 const A = (window.A = {});
 /* App version: a single number. Increase it by 1 on every update round. */
-A.VERSION = 6;
+A.VERSION = 8;
 const $ = (s, e = document) => e.querySelector(s);
 const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,6 +14,28 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmtSize = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(1) + ' MB');
 const fmtDate = (t) => new Date(t).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 const isRTL = (s) => /[\u0590-\u08FF]/.test(s);
+/* options for every pdf.js document: isEvalSupported:false is the official fix for CVE-2024-4367 (code execution from a crafted PDF font) */
+A.PDFOPTS = { cMapUrl: 'lib/cmaps/', cMapPacked: true, standardFontDataUrl: 'lib/standard_fonts/', isEvalSupported: false };
+/* decode XML entities (pptx text) */
+A.xmlDecode = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+/* make untrusted HTML (from Word / Excel files) safe before it is shown: no scripts, no event handlers, only http(s)/mailto/tel links and data: images */
+A.cleanHtml = (html) => {
+  const t = document.createElement('template'); t.innerHTML = html;
+  t.content.querySelectorAll('script,iframe,object,embed,link,meta,style,form,base,frame,frameset').forEach((n) => n.remove());
+  t.content.querySelectorAll('*').forEach((n) => {
+    [...n.attributes].forEach((a) => {
+      const k = a.name.toLowerCase(), v = a.value.trim();
+      if (k.startsWith('on') || k === 'srcdoc' || k === 'formaction') n.removeAttribute(a.name);
+      else if (k === 'style' && /expression|url\(|@import/i.test(v)) n.removeAttribute(a.name);
+      else if (k === 'href' || k === 'xlink:href') { if (!/^(https?:|mailto:|tel:|#)/i.test(v)) n.removeAttribute(a.name); }
+      else if (k === 'src') { if (!/^data:image\/(png|jpe?g|gif|webp|bmp)/i.test(v)) n.removeAttribute(a.name); }
+    });
+    if (n.tagName === 'A') { n.setAttribute('rel', 'noopener noreferrer'); n.setAttribute('target', '_blank'); }
+  });
+  return t.innerHTML;
+};
+/* only open safe address types */
+A.openUrl = (u) => { if (/^(https?:|mailto:|tel:)/i.test(String(u).trim())) window.open(u, '_blank', 'noopener,noreferrer'); else A.toast('This link type is not allowed'); };
 A.$ = $; A.$$ = $$; A.esc = esc; A.uid = uid; A.sleep = sleep; A.extOf = extOf; A.baseOf = baseOf; A.clamp = clamp; A.fmtSize = fmtSize; A.fmtDate = fmtDate; A.isRTL = isRTL;
 
 /* ---------- Icons ---------- */
@@ -35,7 +57,7 @@ const IC = {
   print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   undo: '<path d="M4 12l5-5M4 12l5 5M4 12h11a5 5 0 010 9h-3"/>', redo: '<path d="M20 12l-5-5M20 12l-5 5M20 12H9a5 5 0 000 9h3"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
-  rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>', refresh: '<path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4"/>', selall: '<path d="M3.5 7l2 2 3.5-3.5M3.5 16l2 2 3.5-3.5M12 8h8.5M12 17h8.5"/>', rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
   merge: '<path d="M6 4v6a4 4 0 004 4h4M18 4v6a4 4 0 01-4 4M12 14v6M9 17l3 3 3-3"/>',
   split: '<path d="M12 3v7M12 10L5 20M12 10l7 10"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
   type: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', pen: '<path d="M4 20c4-1 5-6 8-6s1 4 4 4 3-3 4-5"/>',
@@ -43,7 +65,7 @@ const IC = {
   ul: '<path d="M7 4v7a5 5 0 0010 0V4M5 21h14"/>', hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v9a6 6 0 01-6 6h-1a6 6 0 01-5-3l-3-5a1.5 1.5 0 012.5-1.5L8 15z"/>',
   eraser: '<path d="M4 16l9-9 6 6-6 6H8zM9 21h11"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 017-2"/>',
-  file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>', tools: '<path d="M15 5a4 4 0 00-3.5 5.5L4 18l2 2 7.5-7.5A4 4 0 0019 9l-2.5 2.5-2-2L17 7a4 4 0 00-2-2z"/>',
+  file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>', tools: '<path d="M4 8.5h16V19H4zM9 8.5V6h6v2.5M4 13.5h16M10.5 13.5v1.8h3v-1.8"/>',
   set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', chL: '<path d="M15 6l-6 6 6 6"/>', chR: '<path d="M9 6l6 6-6 6"/>', chU: '<path d="M6 15l6-6 6 6"/>', chD: '<path d="M6 9l6 6 6-6"/>',
   dup: '<rect x="3" y="7" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 012 2v12"/><path d="M9 11v6M6 14h6"/>',
@@ -73,14 +95,17 @@ A.db = (() => {
   const open = () => p || (p = new Promise((res, rej) => {
     const r = indexedDB.open('pdfreader', 2);
     r.onupgradeneeded = () => { ['files', 'folders', 'sigs', 'devsrc', 'devfiles'].forEach((s) => { if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); }); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); p = null; }; res(r.result); }; r.onerror = () => { p = null; rej(r.error); }; r.onblocked = () => A.toast && A.toast('Close the other tabs of this app to finish updating', 4000);
   }));
   const run = async (s, mode, fn) => {
     const d = await open();
     return new Promise((res, rej) => { const t = d.transaction(s, mode); const rq = fn(t.objectStore(s)); t.oncomplete = () => res(rq && rq.result); t.onerror = t.onabort = () => rej(t.error); });
   };
-  return { all: (s) => run(s, 'readonly', (st) => st.getAll()), get: (s, id) => run(s, 'readonly', (st) => st.get(id)), put: (s, o) => run(s, 'readwrite', (st) => st.put(o)), del: (s, id) => run(s, 'readwrite', (st) => st.delete(id)),
-    putMany: (s, arr) => run(s, 'readwrite', (st) => { arr.forEach((o) => st.put(o)); return null; }), delMany: (s, ids) => run(s, 'readwrite', (st) => { ids.forEach((i) => st.delete(i)); return null; }) };
+  /* every change to an app file is time-stamped so syncing can tell which copy is newer; permanent deletions are remembered (only while signed in) */
+  const stamp = (s, o) => { if (s === 'files' && o && !A._noStamp) { o.mod = Date.now(); if (o.blob && o._bsz !== o.blob.size) { o._bsz = o.blob.size; o.bmod = o.mod; } } return o; };
+  const gone = (s, ids) => { if (s !== 'files' || A._noStamp || !localStorage.getItem('gsu')) return; try { const g = JSON.parse(localStorage.getItem('syncGone') || '{}'); ids.forEach((i) => (g[i] = Date.now())); localStorage.setItem('syncGone', JSON.stringify(g)); } catch (e) { /* ignore */ } };
+  return { all: (s) => run(s, 'readonly', (st) => st.getAll()), get: (s, id) => run(s, 'readonly', (st) => st.get(id)), put: (s, o) => run(s, 'readwrite', (st) => st.put(stamp(s, o))), del: (s, id) => { gone(s, [id]); return run(s, 'readwrite', (st) => st.delete(id)); },
+    putMany: (s, arr) => run(s, 'readwrite', (st) => { arr.forEach((o) => st.put(stamp(s, o))); return null; }), delMany: (s, ids) => { gone(s, ids); return run(s, 'readwrite', (st) => { ids.forEach((i) => st.delete(i)); return null; }); } };
 })();
 
 /* ---------- Dialogs ---------- */
@@ -119,13 +144,22 @@ A.busy = (msg = 'Working…', cancellable = false) => {
 
 /* ---------- Screen stack (Android back button closes the top screen) ---------- */
 A.stack = [];
-A.push = (el, onClose) => { document.body.appendChild(el); A.stack.push({ el, onClose }); history.pushState({ d: A.stack.length }, ''); };
+A.push = (el, onClose, guard) => { document.body.appendChild(el); A.stack.push({ el, onClose, guard }); history.pushState({ d: A.stack.length }, ''); };
 A.pop = () => { if (A.stack.length) history.back(); };
-window.addEventListener('popstate', (e) => {
-  const d = (e.state && e.state.d) || 0;
+let guarding = false, bypass = false;
+/* guard(): async function returning true to allow leaving (used for unsaved edits). It also protects the system Back button. */
+window.addEventListener('popstate', async (e) => {
+  const d = (e.state && e.state.d) || 0, top = A.stack[A.stack.length - 1];
+  if (!bypass && top && top.guard && A.stack.length > d) {
+    if (guarding) return; guarding = true; history.pushState({ d: A.stack.length }, '');
+    let ok = false; try { ok = await top.guard(); } finally { guarding = false; }
+    if (!ok) return; bypass = true; history.go(-1); return;
+  }
+  bypass = false;
   while (A.stack.length > d) { const s = A.stack.pop(); s.onClose && s.onClose(); s.el.remove(); }
 });
 
+window.addEventListener('beforeunload', (e) => { if (A.V && A.V.edit && A.V.dirty) { e.preventDefault(); e.returnValue = ''; } });
 /* ---------- File picking / download / share / print ---------- */
 A.pickFiles = (accept, multiple = true) =>
   new Promise((res) => {
@@ -143,7 +177,7 @@ A.share = async (name, blob) => {
 A.printImages = (urls) => {
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f);
   f.srcdoc = `<html><head><style>@page{margin:0}body{margin:0}img{display:block;width:100%;page-break-after:always}</style></head><body>${urls.map((u) => `<img src="${u}">`).join('')}</body></html>`;
-  f.onload = () => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }, 400);
+  f.onload = () => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { f.remove(); urls.forEach((u) => String(u).startsWith('blob:') && URL.revokeObjectURL(u)); }, 120000); }, 400);
 };
 
 /* ---------- Password lock for files (AES-GCM, inside the app) ---------- */

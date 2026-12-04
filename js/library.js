@@ -38,8 +38,8 @@ L.refreshDev = async (busy) => {
       let ok = false; try { ok = (await src.handle.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { /* ignore */ }
       if (!ok) { L.needGrant = true; continue; }
       try {
-        const found = await L.scanSource(src), old = L.dev.filter((d) => d.src === src.id), om = new Map(old.map((d) => [d.id, d]));
-        found.forEach((n) => { const o = om.get(n.id); if (o) { n.fav = o.fav; n.bm = o.bm; n.lastPage = o.lastPage; n.opened = o.opened; } });
+        const found = (await L.scanSource(src)).filter((n) => !(src.hidden || []).includes(n.id)), old = L.dev.filter((d) => d.src === src.id), om = new Map(old.map((d) => [d.id, d]));
+        found.forEach((n) => { const o = om.get(n.id); if (o) { n.fav = o.fav; n.bm = o.bm; n.lastPage = o.lastPage; n.opened = o.opened; n.folder = o.folder; } else n.folder = src.folder || null; });
         await A.db.delMany('devfiles', old.map((d) => d.id)); await A.db.putMany('devfiles', found); L.dev = L.dev.filter((d) => d.src !== src.id).concat(found);
       } catch (e) { console.warn('scan failed', e); }
     }
@@ -48,17 +48,57 @@ L.refreshDev = async (busy) => {
 L.grant = async () => { for (const src of L.src.filter((s) => s.type === 'dir')) { try { await src.handle.requestPermission({ mode: 'readwrite' }); } catch (e) { /* ignore */ } } await L.refreshDev(true); };
 L.addFolder = async () => {
   let h; try { try { h = await showDirectoryPicker({ mode: 'readwrite', id: 'pdfreader-dir' }); } catch (e) { if (e.name === 'TypeError') h = await showDirectoryPicker(); else throw e; } } catch (e) { if (e.name !== 'AbortError') A.toast('Could not open that folder — choose a sub-folder (for example Download/Telegram)', 4200); return; }
-  const src = { id: uid(), type: 'dir', name: h.name, handle: h }; await A.db.put('devsrc', src); L.src.push(src); await L.refreshDev(true); A.toast(`Linked “${h.name}”`);
+  const src = { id: uid(), type: 'dir', name: h.name, handle: h, folder: L.folder || null }; await A.db.put('devsrc', src); L.src.push(src); await L.refreshDev(true); A.toast(`Linked “${h.name}”`);
 };
 L.addLinked = async () => {
   let hs; try { hs = await showOpenFilePicker({ multiple: true, id: 'pdfreader-files' }); } catch (e) { return; }
-  const add = []; for (const h of hs) { const ext = extOf(h.name); if (!TYPES[ext]) { A.toast('Unsupported file: ' + h.name); continue; } const f = await h.getFile(); add.push({ id: 'f:' + uid(), dev: true, src: 'files', name: h.name, ext, size: f.size, added: f.lastModified, path: 'Linked file (no copy)', handle: h, fav: 0, bm: [] }); }
+  const add = []; for (const h of hs) { const ext = extOf(h.name); if (!TYPES[ext]) { A.toast('Unsupported file: ' + h.name); continue; } const f = await h.getFile(); add.push({ id: 'f:' + uid(), dev: true, src: 'files', name: h.name, ext, size: f.size, added: f.lastModified, path: 'Linked file (no copy)', handle: h, fav: 0, bm: [], folder: L.folder || null }); }
   if (add.length) { await A.db.putMany('devfiles', add); L.dev.push(...add); L.render(); A.toast(`${add.length} file(s) linked`); }
 };
-L.removeSrc = async (id) => {
-  if (!(await A.confirm('Remove this source from the app? Your files on the device are not deleted.', 'Remove', true))) return;
-  const gone = L.dev.filter((d) => d.src === id).map((d) => d.id); await A.db.delMany('devfiles', gone); await A.db.del('devsrc', id); L.dev = L.dev.filter((d) => d.src !== id); L.src = L.src.filter((s) => s.id !== id); L.render();
+/* ----- linked (device) files and folders: place them in app folders, remove them, or delete them from the device ----- */
+L.folderPath = (f) => { const p = []; let x = f; while (x) { p.unshift(x.name); x = L.folders.find((y) => y.id === x.parent); } return p.join(' / '); };
+L.pickFolder = async () => { const to = await A.sheet('Move to', [{ k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: L.folderPath(f), icon: 'folder' }))]); return to ? (to === '_root' ? null : to) : undefined; };
+L.devPerm = async (h) => { try { return (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { return false; } };
+/* really delete one file from the device (needs write permission) */
+L.devDelete = async (r) => {
+  if (r.src === 'files') { if (typeof r.handle.remove !== 'function') throw new Error('This browser cannot delete a linked single file — delete it in your file manager'); if (!(await L.devPerm(r.handle))) return false; await r.handle.remove(); return true; }
+  const src = L.src.find((s) => s.id === r.src); if (!src || !(await L.devPerm(src.handle))) return false;
+  const path = await src.handle.resolve(r.handle); if (!path || !path.length) throw new Error('File not found inside the linked folder');
+  let dir = src.handle; for (const p of path.slice(0, -1)) dir = await dir.getDirectoryHandle(p); await dir.removeEntry(path[path.length - 1]); return true;
 };
+/* take files out of the app only; files of a linked folder are remembered as hidden so a rescan does not bring them back */
+L.unlinkDev = async (rs) => {
+  const bySrc = new Map(); rs.forEach((r) => (bySrc.get(r.src) || bySrc.set(r.src, []).get(r.src)).push(r));
+  for (const [sid, list] of bySrc) { const src = L.src.find((s) => s.id === sid); if (src) { src.hidden = [...new Set([...(src.hidden || []), ...list.map((r) => r.id)])]; await A.db.put('devsrc', src); } }
+  await A.db.delMany('devfiles', rs.map((r) => r.id)); const gone = new Set(rs.map((r) => r.id)); L.dev = L.dev.filter((d) => !gone.has(d.id)); L.sel.clear();
+};
+L.removeDevDialog = async (rs, what) => {
+  const n = rs.length, label = what || (n === 1 ? `“${rs[0].name}”` : `${n} files`);
+  const k = await A.sheet(`Remove ${label}`, [{ k: 'app', label: 'Remove from the app only (the file stays on your device)', icon: 'x' }, { k: 'both', label: 'Remove from the app AND delete from the device', icon: 'trash', danger: 1 }]); if (!k) return false;
+  if (k === 'both') {
+    if (!(await A.confirm(`⚠ ${n === 1 ? 'This file' : n + ' files'} will be PERMANENTLY deleted from your device and cannot be recovered. Continue?`, 'Delete from device', true))) return false;
+    const b = A.busy('Deleting from the device…'); const done = []; let err = '';
+    try { for (const r of rs) { try { if (await L.devDelete(r)) done.push(r); } catch (e) { err = e.message; } } } finally { b.done(); }
+    if (done.length) await L.unlinkDev(done);
+    L.render(); A.toast(done.length === n ? `${n} file(s) deleted from the device` : done.length ? `${done.length} deleted, ${n - done.length} could not be deleted${err ? ' — ' + err : ''}` : (err || 'Permission was not given — nothing was deleted'), 4600); return done.length > 0;
+  }
+  await L.unlinkDev(rs); L.render(); A.toast(`${n} file(s) removed from the app — they are still on your device`, 3600); return true;
+};
+L.srcMenu = async (id) => {
+  const s = L.src.find((x) => x.id === id); if (!s) return; const files = L.dev.filter((d) => d.src === id);
+  const k = await A.sheet(s.name, [{ k: 'move', label: 'Move to a folder in the app', icon: 'folder' }, s.type === 'dir' && { k: 'rescan', label: 'Rescan', icon: 'refresh' }, s.hidden && s.hidden.length && { k: 'unhide', label: `Show ${s.hidden.length} hidden file(s) again`, icon: 'eye' }, { k: 'unlink', label: 'Remove folder from the app (files stay on the device)', icon: 'x' }, s.type === 'dir' && { k: 'wipe', label: 'Remove from the app AND delete its files from the device', icon: 'trash', danger: 1 }]); if (!k) return;
+  if (k === 'move') { const to = await L.pickFolder(); if (to === undefined) return; s.folder = to; files.forEach((d) => (d.folder = to)); await A.db.put('devsrc', s); await A.db.putMany('devfiles', files); L.render(); A.toast(to ? 'Folder moved' : 'Folder moved to Home'); }
+  else if (k === 'rescan') L.refreshDev(true);
+  else if (k === 'unhide') { s.hidden = []; await A.db.put('devsrc', s); L.refreshDev(true); }
+  else if (k === 'unlink') { if (!(await A.confirm('Remove this folder from the app? Your files on the device are not deleted.', 'Remove', true))) return; await L.dropSrc(id); }
+  else if (k === 'wipe') {
+    if (!(await A.confirm(`⚠ ${files.length} file(s) listed from “${s.name}” will be PERMANENTLY deleted from your device (the folder itself stays, empty). This cannot be undone.`, 'Delete from device', true))) return;
+    const b = A.busy('Deleting from the device…'); let ok = 0, fail = 0, denied = false; try { for (const r of files) { try { if (await L.devDelete(r)) ok++; else { denied = true; break; } } catch (e) { fail++; } } } finally { b.done(); }
+    if (denied) return A.toast('Permission was not given — nothing was deleted', 3600); await L.dropSrc(id); A.toast(`${ok} file(s) deleted from the device${fail ? `, ${fail} failed` : ''}`, 3800);
+  }
+};
+L.dropSrc = async (id) => { const gone = L.dev.filter((d) => d.src === id).map((d) => d.id); await A.db.delMany('devfiles', gone); await A.db.del('devsrc', id); L.dev = L.dev.filter((d) => d.src !== id); L.src = L.src.filter((s) => s.id !== id); L.render(); };
+L.removeSrc = (id) => L.srcMenu(id);
 
 /* ---------- adding / saving files ---------- */
 A.addFiles = async (files, folder = L.folder) => {
@@ -97,8 +137,8 @@ A.isProtected = async (rec) => {
 /* ---------- Layout ---------- */
 L.build = () => {
   $('#app').innerHTML = `<div id="shell">
-  <header class="top"><div class="ttl" id="ttl">PDF Reader</div>
-    <button class="ib" data-a="search">${A.ic('search')}</button><button class="ib" data-a="view"></button><button class="ib" data-a="sort">${A.ic('more')}</button></header>
+  <header class="top"><div class="ttl" id="ttl">PDF Read&amp;Edit</div>
+    <button class="ib" data-a="acct" id="acctb" hidden></button><button class="ib" data-a="search">${A.ic('search')}</button><button class="ib" data-a="view"></button><button class="ib" data-a="sort">${A.ic('more')}</button></header>
   <header class="top" id="selhdr" hidden><button class="ib" data-a="sx">${A.ic('x')}</button><div class="ttl" id="selttl">0 selected</div><button class="ib" data-a="sall">${A.ic('check')}</button><button class="ib" data-a="sdel" style="color:var(--danger)">${A.ic('trash')}</button><button class="ib" data-a="smore">${A.ic('more')}</button></header>
   <div class="sbar" id="sbar" hidden><input id="q" placeholder="Search files…"></div>
   <div class="chips" id="chips"></div>
@@ -120,7 +160,7 @@ L.render = () => {
   $$('.bnav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === L.tab));
   const files = L.tab === 'files'; if (!files) { L.selMode = false; L.sel.clear(); }
   $('#selhdr').hidden = !L.selMode; $('#app header.top:not(#selhdr)').hidden = L.selMode; if (L.selMode) $('#selttl').textContent = `${L.sel.size} selected`;
-  $('#chips').hidden = !files; $('.fab').hidden = !files || L.selMode; $('#ttl').textContent = { files: 'PDF Reader', tools: 'Tools', bin: 'Bin', set: 'Settings' }[L.tab];
+  $('#chips').hidden = !files; $('.fab').hidden = !files || L.selMode; $('#ttl').textContent = { files: 'PDF Read&Edit', tools: 'Tools', bin: 'Bin', set: 'Settings' }[L.tab];
   ['view', 'search', 'sort'].forEach((k) => ($(`[data-a=${k}]`).hidden = !files));
   $('[data-a=view]').innerHTML = A.ic(A.set.view === 'list' ? 'grid' : 'list');
   if (!files) $('#sbar').hidden = true;
@@ -134,9 +174,10 @@ const rowHtml = (r) => `<div class="fi ${L.selMode && L.sel.has(r.id) ? 'sel' : 
   <div class="meta"><div class="nm">${r.enc ? '🔒 ' : ''}${esc(r.name)}</div><div class="sub">${fmtSize(r.size)} · ${fmtDate(r.added)}</div>${r.dev ? `<div class="sub path" dir="ltr">${esc(r.path)}</div>` : ''}</div>
   ${L.selMode ? '' : `<button class="ib ${r.fav ? 'fav-on' : ''}" data-a="fav" data-id="${esc(r.id)}">${A.ic('star')}</button><button class="ib" data-a="menu" data-id="${esc(r.id)}">${A.ic('more')}</button>`}</div>`;
 
+
 L.devPanel = () => {
   const sup = A.devSupported();
-  const srcs = L.src.map((s) => { const n = s.type === 'dir' ? L.dev.filter((d) => d.src === s.id).length : 0; return `<div class="srow"><span style="padding:8px 4px;color:var(--tx2)">${A.ic('folder')}</span><span class="sn"><b>${esc(s.name)}</b><br><small style="color:var(--tx2)">${n} files</small></span><button class="ib" data-a="rmsrc" data-id="${s.id}" style="color:var(--danger)">${A.ic('x')}</button></div>`; }).join('');
+  const srcs = L.src.map((s) => { const n = s.type === 'dir' ? L.dev.filter((d) => d.src === s.id).length : 0; return `<div class="srow"><span style="padding:8px 4px;color:var(--tx2)">${A.ic('folder')}</span><span class="sn"><b>${esc(s.name)}</b><br><small style="color:var(--tx2)">${n} files${s.folder && L.folders.find((f) => f.id === s.folder) ? ' · in ' + esc(L.folderPath(L.folders.find((f) => f.id === s.folder))) : ''}</small></span><button class="ib" data-a="srcmenu" data-id="${s.id}">${A.ic('more')}</button></div>`; }).join('');
   return `<div class="card"><div class="ch"><span class="cn">Device folders</span></div>
     <div class="cs" style="line-height:1.7;margin-bottom:10px">${sup ? 'Link folders from your phone or computer (for example <b>Download/Telegram</b>) and their files appear here without uploading. Chrome does not allow the Downloads folder itself, so pick a sub-folder inside it. Android may ask for permission again each time you open the app.' : 'This browser cannot link device folders. Use the + button to add files instead.'}</div>
     ${L.src.length ? `<div style="margin-bottom:8px">${srcs}</div>` : ''}
@@ -150,7 +191,7 @@ L.rFiles = (c) => {
   else if (f === 'fav') list = live.filter((x) => x.fav && match(x)).concat(L.dev.filter((x) => x.fav && match(x)));
   else if (f === 'folders') list = [];
   else {
-    list = live.filter((x) => (q ? match(x) : x.folder === L.folder)); if (!L.folder || q) list = list.concat(L.dev.filter(match));
+    list = live.filter((x) => (q ? match(x) : x.folder === L.folder)).concat(L.dev.filter((x) => (q ? match(x) : (x.folder || null) === (L.folder || null))));
     if (f !== 'all') list = list.filter((x) => TYPES[x.ext] === f);
   }
   const s = A.set.sort; list.sort((a, b) => (s === 'name' ? a.name.localeCompare(b.name) : s === 'size' ? b.size - a.size : s === 'opened' ? (b.opened || 0) - (a.opened || 0) : b.added - a.added));
@@ -160,7 +201,7 @@ L.rFiles = (c) => {
   if (f === 'device') top += L.devPanel();
   if (L.folder && !q && f === 'all') { const path = []; let id = L.folder; while (id) { const x = L.folders.find((y) => y.id === id); if (!x) break; path.unshift(x); id = x.parent; } top += `<div class="crumbs"><b data-a="cd" data-id="">Home</b>${path.map((x) => ` › <b data-a="cd" data-id="${x.id}">${esc(x.name)}</b>`).join('')}</div>`; }
   if (q && $('#sbar').hidden) top += `<div class="qchip">Search: “${esc(L.q)}”<button class="ib" style="width:28px;height:28px" data-a="clearq">${A.ic('x')}</button></div>`;
-  const fh = folders.map((x) => `<div class="fi" data-a="cd" data-id="${x.id}"><div class="badge b-fold">${A.ic('folder')}</div><div class="meta"><div class="nm">${esc(x.name)}</div><div class="sub">${live.filter((y) => y.folder === x.id).length} files</div></div><button class="ib" data-a="fmenu" data-id="${x.id}">${A.ic('more')}</button></div>`).join('');
+  const fh = folders.map((x) => `<div class="fi" data-a="cd" data-id="${x.id}"><div class="badge b-fold">${A.ic('folder')}</div><div class="meta"><div class="nm">${esc(x.name)}</div><div class="sub">${live.filter((y) => y.folder === x.id).length + L.dev.filter((y) => y.folder === x.id).length} files</div></div><button class="ib" data-a="fmenu" data-id="${x.id}">${A.ic('more')}</button></div>`).join('');
   L.visAll = list; const shown = list.slice(0, L.limit), more = list.length - shown.length;
   const empty = f === 'device' ? '' : `<div class="empty">${A.ic(f === 'folders' ? 'folder' : 'file')}<br>${f === 'folders' ? 'No folders yet' : 'No files here'}<br>Tap <b>+</b> to add files or link device folders</div>`;
   c.innerHTML = top + (fh || shown.length ? `<div class="list">${fh}${shown.map(rowHtml).join('')}</div>${more > 0 ? `<button class="addbtn" data-a="more">Show ${more} more</button>` : ''}` : empty);
@@ -183,16 +224,19 @@ const TOOLS = [
 L.rTools = (c) => { c.innerHTML = `<div class="tgrid">${TOOLS.map(([k, n, i, col]) => `<button class="tcard" data-a="tool" data-k="${k}"><div class="tic" style="background:${col}22;color:${col}">${A.ic(i)}</div><div class="tn">${n}</div></button>`).join('')}</div>`; };
 
 L.rSet = async (c) => {
+  if (A.apkOk === undefined && A.APK_URL) { A.apkOk = false; fetch(A.APK_URL, { method: 'HEAD', cache: 'no-store' }).then((r) => { A.apkOk = r.ok; if (r.ok && L.tab === 'set') L.render(); }).catch(() => {}); }
   const th = { auto: 'Automatic', light: 'Light', dark: 'Dark' }[A.set.theme];
   c.innerHTML = `<div class="sec">
     <button class="row" data-a="theme">${A.ic('moon')}<span class="g">Appearance<small>${th}</small></span></button>
+    <button class="row" data-a="sizelimit">${A.ic('size')}<span class="g">File size warning<small>${A.set.sizeLimitMB ? 'Warn when a saved file is over ' + A.set.sizeLimitMB + ' MB' : 'Off — tap to set a limit (in MB)'}</small></span></button>
     <button class="row" data-a="aisettings">${A.ic('ai')}<span class="g">AI text recognition<small>Optional API key for scanned books</small></span></button>
     <button class="row" data-a="devsettings">${A.ic('device')}<span class="g">Device folders<small>${L.src.length} linked · ${L.dev.length} files found</small></span></button>
-    ${A.isInstalled() ? '' : `<button class="row" data-a="apk">${A.ic('download')}<span class="g">Download the Android app (APK)<small>Phone version — install it from the downloaded file</small></span></button>`}
+    ${A.isInstalled() || !A.apkOk ? '' : `<button class="row" data-a="apk">${A.ic('download')}<span class="g">Download the Android app (APK)<small>Phone version — install it from the downloaded file</small></span></button>`}
     ${A.installEvt ? `<button class="row" data-a="install">${A.ic('download')}<span class="g">Install app on home screen</span></button>` : ''}</div>
     <div class="sec"><div class="row">${A.ic('info')}<span class="g">Storage<small id="stg">…</small></span></div>
-    <div class="row">${A.ic('lock')}<span class="g">Privacy<small>Works fully offline. Your files stay on this device.</small></span></div>
-    <button class="row" data-a="upd">${A.ic('refresh')}<span class="g">Version ${A.VERSION}<small>Tap to check for a new version</small></span></button></div>`;
+    <div class="row">${A.ic('lock')}<span class="g">Privacy<small>Works offline. Your files stay on this device unless you choose the optional AI text recognition.</small></span></div>
+    <button class="row" data-a="upd">${A.ic('refresh')}<span class="g">Version ${A.VERSION}<small>Tap to check for a new version</small></span></button>
+    <button class="row" data-a="privacy">${A.ic('info')}<span class="g">Privacy policy &amp; help<small>Opens the website pages</small></span></button></div>`;
   if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); const s = $('#stg'); if (s) s.textContent = `${fmtSize(e.usage || 0)} used of ${fmtSize(e.quota || 0)}${A.persisted ? ' · protected from auto-cleanup' : ''}`; }
 };
 
@@ -205,7 +249,7 @@ L.click = async (e) => {
   }
   const sb = $('#sbar'); if (sb && !sb.hidden && !e.target.closest('#sbar') && !e.target.closest('[data-a=search]')) { sb.hidden = true; L.render(); }
   const t = e.target.closest('[data-tab],[data-f],[data-a]'); if (!t) return;
-  if (t.dataset.tab) { L.tab = t.dataset.tab; return L.render(); }
+  if (t.dataset.tab) { if (L.tab !== t.dataset.tab) { L.tab = t.dataset.tab; const c = $('#content'); if (c) c.scrollTop = 0; } return L.render(); }
   if (t.dataset.f) { L.filter = t.dataset.f; L.limit = 300; return L.render(); }
   const a = t.dataset.a, id = t.dataset.id, r = id && L.rec(id);
   switch (a) {
@@ -225,9 +269,12 @@ L.click = async (e) => {
     case 'addlinked': return L.addLinked();
     case 'rescan': return L.refreshDev(true);
     case 'grant': return L.grant();
-    case 'rmsrc': return L.removeSrc(id);
+    case 'rmsrc': case 'srcmenu': return L.srcMenu(id);
     case 'aisettings': return A.aiDlg();
+    case 'sizelimit': { const v = await A.prompt('Warn me when a saved PDF is bigger than (MB). Enter 0 to turn off.', String(A.set.sizeLimitMB || 0), { type: 'number', ok: 'Save' }); if (v !== null) { A.set.sizeLimitMB = Math.max(0, parseFloat(v) || 0); A.saveSet(); L.render(); } return; }
     case 'upd': return A.checkUpdate(true);
+    case 'acct': return A.g && A.g.account();
+    case 'privacy': window.open('privacy.html', '_blank', 'noopener'); return;
     case 'apk': return A.getApk();
     case 'devsettings': L.tab = 'files'; L.filter = 'device'; return L.render();
     case 'restore': r.del = 0; return L.save(r);
@@ -251,10 +298,10 @@ L.fileMenu = async (r) => {
   const pdf = r.ext === 'pdf', dev = !!r.dev;
   const k = await A.sheet(r.name, [
     { k: 'open', label: 'Open', icon: 'open' }, pdf && { k: 'edit', label: 'Edit PDF', icon: 'edit' }, pdf && { k: 'pages', label: 'Organize pages', icon: 'pages' },
-    { k: 'fav', label: r.fav ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, !dev && { k: 'rename', label: 'Rename', icon: 'edit' }, !dev && { k: 'move', label: 'Move to folder', icon: 'folder' },
+    { k: 'fav', label: r.fav ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, !dev && { k: 'rename', label: 'Rename', icon: 'edit' }, { k: 'move', label: 'Move to folder', icon: 'folder' },
     !dev && { k: 'lock', label: r.enc ? 'Remove password lock' : 'Lock with password', icon: r.enc ? 'unlock' : 'lock' }, dev && { k: 'import', label: 'Save a copy in My Files', icon: 'copy' },
     { k: 'share', label: 'Share', icon: 'share' }, { k: 'dl', label: 'Download a copy', icon: 'download' }, pdf && !r.enc && { k: 'print', label: 'Print', icon: 'print' },
-    { k: 'info', label: 'File info', icon: 'info' }, !dev && { k: 'del', label: 'Delete', icon: 'trash', danger: 1 }]);
+    { k: 'info', label: 'File info', icon: 'info' }, !dev && { k: 'del', label: 'Delete', icon: 'trash', danger: 1 }, dev && { k: 'rmdev', label: 'Remove / delete from device…', icon: 'trash', danger: 1 }]);
   if (!k) return;
   const plain = async () => {
     if (dev) { try { return await A.getBlob(r); } catch (e) { A.toast('Access to this file was lost — open Files → Device and allow access'); return null; } }
@@ -265,7 +312,8 @@ L.fileMenu = async (r) => {
   else if (k === 'pages') { const b = await plain(); b && A.pageManager(r, b); }
   else if (k === 'fav') { r.fav = r.fav ? 0 : 1; L.save(r); }
   else if (k === 'rename') { const n = await A.renameDlg(r.name); if (n) { r.name = n; L.save(r); } }
-  else if (k === 'move') { const to = await A.sheet('Move to', [{ k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: f.name, icon: 'folder' }))]); if (to) { r.folder = to === '_root' ? null : to; L.save(r); } }
+  else if (k === 'move') { const to = await L.pickFolder(); if (to !== undefined) { r.folder = to; L.save(r); } }
+  else if (k === 'rmdev') await L.removeDevDialog([r]);
   else if (k === 'lock') {
     if (r.enc) { const b = await plain(); if (b) { r.blob = b; delete r.enc; r.size = b.size; r._n = undefined; L.save(r); A.toast('Lock removed'); } }
     else { const pw = await A.prompt('Choose a password (it cannot be recovered)', '', { type: 'password' }); if (pw) { const e = await A.crypto.enc(r.blob, pw); r.blob = e.blob; r.enc = e.enc; L.save(r); A.toast('File locked'); } }
@@ -282,6 +330,8 @@ L.folderMenu = async (f) => {
   if (k === 'rename') { const n = await A.prompt('Folder name', f.name); if (n && n.trim()) { f.name = n.trim(); await A.db.put('folders', f); L.render(); } }
   else if (k === 'del') {
     for (const r of L.files.filter((x) => x.folder === f.id)) { r.folder = f.parent; await A.db.put('files', r); }
+    for (const r of L.dev.filter((x) => x.folder === f.id)) { r.folder = f.parent; await A.db.put('devfiles', r); }
+    for (const s of L.src.filter((x) => x.folder === f.id)) { s.folder = f.parent; await A.db.put('devsrc', s); }
     for (const s of L.folders.filter((x) => x.parent === f.id)) { s.parent = f.parent; await A.db.put('folders', s); }
     await A.db.del('folders', f.id); L.folders = L.folders.filter((x) => x !== f); L.render();
   }
@@ -294,14 +344,15 @@ L.selAction = async (a) => {
   if (a === 'sall') { if (L.visAll.length && L.visAll.every((r) => L.sel.has(r.id))) L.sel.clear(); else L.visAll.forEach((r) => L.sel.add(r.id)); return L.render(); }
   if (!recs.length) return A.toast('Select at least one file');
   if (a === 'sdel') {
-    if (!lib.length) return A.toast("Files from your device folders can't be deleted here");
-    if (!(await A.confirm(`Move ${lib.length} file(s) to the bin?${dev ? ` (${dev} device file(s) will be skipped)` : ''}`, 'Move to bin', true))) return;
-    const now = Date.now(); lib.forEach((r) => (r.del = now)); await A.db.putMany('files', lib); L.selMode = false; L.sel.clear(); L.render(); return A.toast(`${lib.length} file(s) moved to the bin`);
+    if (lib.length && !(await A.confirm(`Move ${lib.length} file(s) to the bin?${dev ? ` The ${dev} device file(s) are handled next.` : ''}`, 'Move to bin', true))) return;
+    if (lib.length) { const now = Date.now(); lib.forEach((r) => (r.del = now)); await A.db.putMany('files', lib); A.toast(`${lib.length} file(s) moved to the bin`); }
+    if (dev) await L.removeDevDialog(recs.filter((r) => r.dev));
+    L.selMode = false; L.sel.clear(); return L.render();
   }
   if (a === 'smore') {
-    const k = await A.sheet(`${recs.length} selected`, [{ k: 'fav', label: recs.every((r) => r.fav) ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, lib.length && { k: 'move', label: 'Move to folder', icon: 'folder' }]); if (!k) return;
+    const k = await A.sheet(`${recs.length} selected`, [{ k: 'fav', label: recs.every((r) => r.fav) ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, { k: 'move', label: 'Move to folder', icon: 'folder' }]); if (!k) return;
     if (k === 'fav') { const v = recs.every((r) => r.fav) ? 0 : 1; recs.forEach((r) => (r.fav = v)); await A.db.putMany('files', lib); await A.db.putMany('devfiles', recs.filter((r) => r.dev)); }
-    if (k === 'move') { const to = await A.sheet('Move to', [{ k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: f.name, icon: 'folder' }))]); if (!to) return; lib.forEach((r) => (r.folder = to === '_root' ? null : to)); await A.db.putMany('files', lib); }
+    if (k === 'move') { const to = await L.pickFolder(); if (to === undefined) return; recs.forEach((r) => (r.folder = to)); await A.db.putMany('files', lib); await A.db.putMany('devfiles', recs.filter((r) => r.dev)); }
     L.selMode = false; L.sel.clear(); L.render();
   }
 };

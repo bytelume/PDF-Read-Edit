@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to merge PDF files — PDF Read&amp;Edit</title>
+<meta name="description" content="Merge several PDF files into one document in the order you choose, in your browser and without uploading anything.">
+<meta name="theme-color" content="#f6f7fb">
+<link rel="canonical" href="https://bytelume.github.io/PDF-Read-Edit/merge-pdf-files.html">
+<meta property="og:title" content="How to merge PDF files — PDF Read&amp;Edit">
+<meta property="og:description" content="Merge several PDF files into one document in the order you choose, in your browser and without uploading anything.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Tq6gF0a/9xr7mjiImZdBiqMbB459J/pvck9/unP/eI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="s"><div><a class="brand" href="index.html"><img src="icons/icon-192.png" alt="" width="30" height="30">PDF Read&amp;Edit</a><nav><a href="index.html">Home</a><a href="guides.html">Guides</a><a href="about.html">About</a></nav><a class="btn" href="app.html">Open the app</a></div></header>
+<main>
+<h1>How to merge PDF files</h1><p>Merging joins several PDFs into a single file. In the app everything happens on your device, so private documents never leave it.</p><h2>Steps</h2><ol><li>Open the app and go to <b>Tools → Merge PDF</b>.</li><li>Choose the PDFs from <b>My Files</b>, or tap <b>From device</b> to pick files from your phone or computer.</li><li>Reorder the list by dragging the handle or using the arrows; tap <b>Add more</b> to include other files.</li><li>Type a name and tap <b>Save</b>. The merged file appears in My Files.</li></ol><h2>Good to know</h2><ul><li>After merging, every page is checked. If one came out blank, it is replaced by a picture of the original page so nothing is lost.</li><li>Password-protected PDFs cannot be merged: remove the password first (Tools → Remove password) or open and save an unprotected copy.</li><li>Bookmarks of the individual files are not combined into one outline.</li></ul><p><a class="btn" href="app.html">Open the app</a></p><p><a href="guides.html">← All guides</a></p>
+</main>
+<footer class="s"><div><span>© 2026 PDF Read&amp;Edit</span><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a><a href="about.html">About</a></div></footer>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .then(function (reg) { console.log('Service Worker registered, scope:', reg.scope); })
+      .catch(function (err) { console.error('Service Worker registration failed:', err); });
+  });
+}
+</script>
+<script src="js/site.js"></script>
+</body>
+</html>

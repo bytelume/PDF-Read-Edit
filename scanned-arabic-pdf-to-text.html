@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convert a scanned Arabic PDF to Word or text — PDF Read&amp;Edit</title>
+<meta name="description" content="Turn a scanned or garbled Arabic PDF into editable Word or text using offline OCR, with an optional AI mode.">
+<meta name="theme-color" content="#f6f7fb">
+<link rel="canonical" href="https://bytelume.github.io/PDF-Read-Edit/scanned-arabic-pdf-to-text.html">
+<meta property="og:title" content="Convert a scanned Arabic PDF to Word or text — PDF Read&amp;Edit">
+<meta property="og:description" content="Turn a scanned or garbled Arabic PDF into editable Word or text using offline OCR, with an optional AI mode.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Tq6gF0a/9xr7mjiImZdBiqMbB459J/pvck9/unP/eI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="s"><div><a class="brand" href="index.html"><img src="icons/icon-192.png" alt="" width="30" height="30">PDF Read&amp;Edit</a><nav><a href="index.html">Home</a><a href="guides.html">Guides</a><a href="about.html">About</a></nav><a class="btn" href="app.html">Open the app</a></div></header>
+<main>
+<h1>Convert a scanned Arabic PDF to Word or text</h1><p>Scanned books are pictures, so their text cannot be selected. OCR reads the picture and gives you editable text.</p><h2>Steps</h2><ol><li>Go to <b>Tools → PDF to Word</b> (or <b>PDF to Text / MD</b>) and choose the file.</li><li>Leave <b>Text source</b> on <b>Auto</b>: the app reads the file's own text and uses OCR only on scanned or garbled pages.</li><li>Choose <b>Offline</b> and <b>Arabic + English</b>, then tap <b>Save</b>.</li><li>Open the saved file from My Files, or download it.</li></ol><h2>Good to know</h2><ul><li>Offline OCR works without internet but is slower and less exact on decorated or very low-quality pages.</li><li>The optional <b>AI</b> engine is more accurate for books; it sends the page images to the provider you choose with your own API key, so use it only for documents you are happy to share with that provider.</li><li>Always proofread — especially names, numbers and Qur'anic or religious texts.</li></ul><p><a class="btn" href="app.html">Open the app</a></p><p><a href="guides.html">← All guides</a></p>
+</main>
+<footer class="s"><div><span>© 2026 PDF Read&amp;Edit</span><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a><a href="about.html">About</a></div></footer>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .then(function (reg) { console.log('Service Worker registered, scope:', reg.scope); })
+      .catch(function (err) { console.error('Service Worker registration failed:', err); });
+  });
+}
+</script>
+<script src="js/site.js"></script>
+</body>
+</html>

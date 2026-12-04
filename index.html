@@ -1,26 +1,31 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PDF Reader</title>
-<meta name="description" content="PDF reader and editor that works fully offline">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Read&amp;Edit — free PDF reader, editor and converter that works offline</title>
+<meta name="description" content="Read, edit, merge, split, compress and convert PDF files in your browser. Arabic OCR, offline use, your files never leave your device.">
 <meta name="theme-color" content="#f6f7fb">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="PDF Reader">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com; worker-src 'self' blob:; frame-src blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="canonical" href="https://bytelume.github.io/PDF-Read-Edit/">
+<meta property="og:title" content="PDF Read&amp;Edit — free PDF reader, editor and converter that works offline">
+<meta property="og:description" content="Read, edit, merge, split, compress and convert PDF files in your browser. Arabic OCR, offline use, your files never leave your device.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Tq6gF0a/9xr7mjiImZdBiqMbB459J/pvck9/unP/eI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/site.css">
 </head>
 <body>
-<!-- Splash: the icon only, no square or frame -->
-<div id="boot"><img src="icons/logo-splash.png" alt="" width="96" height="96"></div>
-<div id="app"></div>
-
-<!-- Service worker registration is written explicitly here in the HTML (PWABuilder looks for it in the page) -->
+<header class="s"><div><a class="brand" href="index.html"><img src="icons/icon-192.png" alt="" width="30" height="30">PDF Read&amp;Edit</a><nav><a href="index.html">Home</a><a href="guides.html">Guides</a><a href="about.html">About</a></nav><a class="btn" href="app.html">Open the app</a></div></header>
+<main>
+<section class="hero"><h1>PDF reader, editor and converter — in your browser</h1><p>Open, annotate, merge, split, compress and convert PDF files. It works offline and your files stay on your device.</p><div class="btns"><a class="btn" href="app.html">Open the app</a><button class="btn o" id="installBtn" hidden>Install on this device</button><a class="btn o" href="guides.html">Read the guides</a></div></section>
+<h2>What you can do</h2><div class="grid"><div class="card"><b>Edit PDF</b><span>Highlight, draw, add text, images and signatures, then save as a new file.</span></div><div class="card"><b>Organize pages</b><span>Reorder by dragging, rotate, delete, duplicate, extract and insert images.</span></div><div class="card"><b>Merge PDF</b><span>Join several PDFs; every page is checked so none comes out blank.</span></div><div class="card"><b>Split PDF</b><span>Pick pages from a file and save them as separate PDFs.</span></div><div class="card"><b>Compress PDF</b><span>Reduce size by recompressing pages (strong modes turn pages into images).</span></div><div class="card"><b>PDF to Word</b><span>Convert to .docx, with OCR for scanned or garbled Arabic text.</span></div><div class="card"><b>PDF to Text / Markdown</b><span>Extract text as .txt or .md.</span></div><div class="card"><b>Word to PDF</b><span>Convert .docx files to PDF.</span></div><div class="card"><b>Text to PDF</b><span>Type or paste text and save it as a PDF.</span></div><div class="card"><b>TXT to PDF</b><span>Convert .txt and .md files to PDF in one go.</span></div><div class="card"><b>Images to PDF</b><span>Turn photos and scans into one PDF (A4, Letter or image size).</span></div><div class="card"><b>PDF to Images</b><span>Export pages as PNG, JPG or WebP in a ZIP file.</span></div><div class="card"><b>Page numbers</b><span>Add page numbers in the corner you choose.</span></div><div class="card"><b>Watermark</b><span>Add a text watermark, Arabic supported.</span></div><div class="card"><b>Remove password</b><span>Make an unprotected copy of a PDF when you know its password.</span></div><div class="card"><b>My signatures</b><span>Draw and keep signatures on your device.</span></div></div>
+<h2>Built for privacy and for Arabic</h2><p>PDF Read&amp;Edit runs entirely in your browser. Documents are stored in your browser's own storage and are never uploaded to our servers. Arabic is a first-class language: search ignores diacritics, scanned Arabic pages can be read with an offline OCR model, and conversions use a bundled Arabic font so results look the same on every device.</p>
+<h2>Frequently asked questions</h2><details><summary>Is it free?</summary><p>Yes. You can use every tool without an account.</p></details><details><summary>Are my files uploaded?</summary><p>No. Files are opened and saved inside your browser on your own device. The only exception is the optional “AI text recognition”: if you choose it and add your own API key, the page images you pick are sent to the provider you selected.</p></details><details><summary>Does it work offline?</summary><p>Yes. After the first visit the app is stored on your device and works without internet.</p></details><details><summary>Does it support Arabic?</summary><p>Yes: Arabic search (ignoring diacritics), Arabic text in annotations and watermarks, and offline Arabic OCR.</p></details><details><summary>Can it really edit existing PDF text?</summary><p>It can replace a line of text, but the old text is only covered, not deleted, and new text is added as an image. Use it for corrections, not to hide private information.</p></details>
+<h2>Guides</h2><ul><li><a href="merge-pdf-files.html">How to merge PDF files</a> — Combine several PDFs into one in the right order.</li><li><a href="organize-pdf-pages.html">How to reorder, rotate and delete PDF pages</a> — Rearrange pages, duplicate them, insert images and keep links and bookmarks.</li><li><a href="scanned-arabic-pdf-to-text.html">Convert a scanned Arabic PDF to Word or text</a> — Offline OCR for Arabic and English, with an optional AI mode.</li><li><a href="sign-and-annotate-pdf.html">How to sign, highlight and annotate a PDF</a> — Draw a signature, highlight text, add notes and images.</li></ul>
+</main>
+<footer class="s"><div><span>© 2026 PDF Read&amp;Edit</span><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="contact.html">Contact</a><a href="about.html">About</a></div></footer>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
@@ -30,21 +35,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
-
-<script src="lib/pdf.min.js"></script>
-<script src="lib/pdf-lib.min.js"></script>
-<script src="lib/mammoth.browser.min.js"></script>
-<script src="lib/xlsx.full.min.js"></script>
-<script src="lib/jszip.min.js"></script>
-<script src="lib/docx.iife.js"></script>
-<script src="lib/ocr/tesseract.min.js"></script>
-<script src="js/core.js"></script>
-<script src="js/library.js"></script>
-<script src="js/viewer.js"></script>
-<script src="js/editor.js"></script>
-<script src="js/pages.js"></script>
-<script src="js/ocr.js"></script>
-<script src="js/tools.js"></script>
-<script src="js/main.js"></script>
+<script src="js/site.js"></script>
 </body>
 </html>
