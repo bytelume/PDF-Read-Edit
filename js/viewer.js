@@ -105,7 +105,7 @@ A.viewPdf = async (rec, blob, o = {}) => {
   V.open = async (bl, page) => {
     const bytes = new Uint8Array(await bl.arrayBuffer());
     const task = pdfjsLib.getDocument({ data: bytes.slice(), ...A.PDFOPTS });
-    task.onPassword = (cb, reason) => { V.protectedDoc = true; A.prompt(reason === 2 ? 'Wrong password, try again' : 'This file is password protected', '', { type: 'password' }).then((pw) => (pw == null ? task.destroy() : cb(pw))); };
+    task.onPassword = (cb, reason) => { V.protectedDoc = true; A.prompt(reason === 2 ? 'Wrong password, try again' : 'This file is password protected', '', { type: 'password' }).then((pw) => { if (pw == null) task.destroy(); else { V.pw = pw; cb(pw); } }); };
     const b = A.busy('Opening file…'); let pdf;
     try { pdf = await task.promise; } catch (e) { b.done(); if (!V.protectedDoc) { console.error(e); A.toast('Could not open this file'); } return false; }
     if (V.pdf) V.pdf.destroy();
@@ -362,9 +362,16 @@ A.viewPdf = async (rec, blob, o = {}) => {
   /* mouse: drag the page like a finger (scroll, or flip pages in page-by-page mode) */
   let pan = null; V.sc.style.cursor = 'grab';
   V.vp.addEventListener('click', (e) => { const a = e.target.closest('a.lk'); if (!a || V.edit) return; e.preventDefault(); if (a.dataset.u) { if (V.linkEdit) return A.toast('This address is plain text, not a link inside the file'); return A.openUrl(a.dataset.u); } const i = +a.closest('.pg').dataset.i, d = (V.linkData[i] || [])[+a.dataset.n]; d && V.openLink(i, d); });
-  V.sc.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button !== 0 || V.edit || e.target.closest('button') || e.target.closest('a.lk') || e.target.closest('.textLayer span')) return; pan = { x: e.clientX, y: e.clientY, sl: V.sc.scrollLeft, st: V.sc.scrollTop, moved: false }; });
-  V.onPm = (e) => { if (!pan) return; const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (!pan.moved && Math.hypot(dx, dy) > 5) { pan.moved = true; V.sc.style.cursor = 'grabbing'; V.sc.style.scrollSnapType = 'none'; V.sc.style.userSelect = 'none'; } if (pan.moved) { V.sc.scrollLeft = pan.sl - dx; V.sc.scrollTop = pan.st - dy; } };
+  /* mouse: starting a drag just beside a line of text still selects that text (instead of dragging the page) */
+  const nearSpan = (x, y, page) => { let best = null, bd = 14; for (const s of page.querySelectorAll('.textLayer span:not(.markedContent)')) { const r = s.getBoundingClientRect(), d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); if (d < bd) { bd = d; best = r; } } return best; };
+  const caretAt = (x, y) => { if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r && [r.startContainer, r.startOffset]; } const c = document.caretPositionFromPoint && document.caretPositionFromPoint(x, y); return c && [c.offsetNode, c.offset]; };
+  const assistAt = (x, y, page) => { const r = nearSpan(x, y, page); if (!r) return null; return caretAt(Math.min(Math.max(x, r.left + 1), r.right - 1), r.top + r.height / 2); };
+  V.sc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button === 0 && !V.edit && !e.target.closest('button, a.lk, .textLayer span, .selpop')) { const page = e.target.closest('.pg'); const c = page && assistAt(e.clientX, e.clientY, page); if (c && c[0]) { getSelection().collapse(c[0], c[1]); V.assist = page; e.preventDefault(); return; } }
+    if (e.pointerType !== 'mouse' || e.button !== 0 || V.edit || e.target.closest('button') || e.target.closest('a.lk') || e.target.closest('.textLayer span')) return; pan = { x: e.clientX, y: e.clientY, sl: V.sc.scrollLeft, st: V.sc.scrollTop, moved: false }; });
+  V.onPm = (e) => { if (V.assist) { if (!(e.buttons & 1)) { V.assist = null; } else { const c = assistAt(e.clientX, e.clientY, V.assist); if (c && c[0]) getSelection().extend(c[0], c[1]); return; } } if (!pan) return; const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (!pan.moved && Math.hypot(dx, dy) > 5) { pan.moved = true; V.sc.style.cursor = 'grabbing'; V.sc.style.scrollSnapType = 'none'; V.sc.style.userSelect = 'none'; } if (pan.moved) { V.sc.scrollLeft = pan.sl - dx; V.sc.scrollTop = pan.st - dy; } };
   V.onPu = (e) => {
+    if (V.assist) { V.assist = null; V.onSel && V.onSel(); }
     if (!pan) return; const p = pan, dx = e.clientX - p.x, dy = e.clientY - p.y; pan = null; if (!p.moved) return; V.sc.style.cursor = 'grab'; V.sc.style.scrollSnapType = ''; V.sc.style.userSelect = '';
     if (V.snap && V.zoom <= 1.08) { if (V.dir === 'h' && Math.abs(dx) > 70) V.flip(dx < 0 ? (V.rev ? -1 : 1) : V.rev ? 1 : -1); else if (V.dir === 'v' && Math.abs(dy) > 70) V.flip(dy < 0 ? 1 : -1); else V.go(V.cur, true); }
   };
@@ -373,10 +380,22 @@ A.viewPdf = async (rec, blob, o = {}) => {
     const k = e.key, f = k === 'ArrowRight' ? (V.rev ? -1 : 1) : k === 'ArrowLeft' ? (V.rev ? 1 : -1) : k === 'ArrowDown' || k === 'PageDown' || k === ' ' ? 1 : k === 'ArrowUp' || k === 'PageUp' ? -1 : 0; if (f) { e.preventDefault(); V.flip(f); }
   };
   document.addEventListener('pointermove', V.onPm); document.addEventListener('pointerup', V.onPu); document.addEventListener('keydown', V.onKey);
+  /* select text with a finger (long-press) or the mouse; a small bar offers Copy and Highlight */
+  const pop = document.createElement('div'); pop.className = 'selpop'; pop.hidden = true; pop.innerHTML = `<button data-s="copy">${A.ic('copy')}Copy</button><button data-s="hl">${A.ic('hl')}Highlight</button>`; el.appendChild(pop);
+  const selInfo = () => { const s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount) return null; const r = s.getRangeAt(0), a = r.commonAncestorContainer, host = (a.nodeType === 1 ? a : a.parentElement); if (!host || !host.closest || !host.closest('.textLayer, .pg') || !el.contains(host)) return null; const txt = s.toString().replace(/\u00a0/g, ' ').trim(); return txt ? { r, txt } : null; };
+  let st = 0; V.onSel = () => { clearTimeout(st); st = setTimeout(() => { const i = !V.edit && selInfo(); if (!i) { pop.hidden = true; return; } const rects = i.r.getClientRects(), last = rects[rects.length - 1], box = el.getBoundingClientRect(); if (!last) return; pop.hidden = false; pop.style.left = Math.max(8, Math.min(box.width - pop.offsetWidth - 8, last.right - box.left - pop.offsetWidth / 2)) + 'px'; pop.style.top = Math.min(box.height - 130, last.bottom - box.top + 16) + 'px'; }, 180); };
+  document.addEventListener('selectionchange', V.onSel);
+  pop.addEventListener('pointerdown', (e) => e.preventDefault());
+  pop.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); const i = selInfo(); if (!b || !i) return;
+    if (b.dataset.s === 'copy') { try { await navigator.clipboard.writeText(i.txt); } catch (x) { document.execCommand('copy'); } A.toast('Copied', 1400); }
+    else { const items = []; const pgs = new Map(); [...i.r.getClientRects()].filter((q) => q.width > 2 && q.height > 2).forEach((q) => { const pgEl = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); const host = pgEl && pgEl.closest && pgEl.closest('.pg'); if (!host) return; const idx = V.els.indexOf(host), pr = host.getBoundingClientRect(); if (idx < 0) return; (pgs.get(idx) || pgs.set(idx, []).get(idx)).push([(q.left - pr.left) / V.s, (q.top - pr.top) / V.s, q.width / V.s, q.height / V.s]); }); pgs.forEach((rects, p) => items.push({ p, rects })); if (!items.length) return A.toast('Nothing to highlight here'); await A.edAddHighlights(V, items); }
+    getSelection().removeAllRanges(); pop.hidden = true;
+  });
   V.onResize = () => { if (A.V === V && V.pdf) { V.layout(); V.vis(); } }; window.addEventListener('resize', V.onResize);
   V.onVis = () => { if (document.visibilityState === 'visible') V.wake(); }; document.addEventListener('visibilitychange', V.onVis);
 
-  A.push(el, () => { document.removeEventListener('pointermove', V.onPm); document.removeEventListener('pointerup', V.onPu); document.removeEventListener('keydown', V.onKey); if (V.pdf && !V.edit) { rec.lastPage = V.cur >= V.N ? 1 : V.cur; A.persist(rec).catch(() => {}); } window.removeEventListener('resize', V.onResize); document.removeEventListener('visibilitychange', V.onVis); Object.values(V.tasks).forEach((t) => t && t.cancel && t.cancel()); V.pdf && V.pdf.destroy(); if (V.wl) V.wl.release().catch(() => {}); if (A.V === V) A.V = null; A.imgs = {}; A.imgData = {}; }, async () => !(V.edit && V.dirty) || A.confirm('You have unsaved edits. Leave without saving?', 'Leave', true));
+  A.push(el, () => { document.removeEventListener('pointermove', V.onPm); document.removeEventListener('pointerup', V.onPu); document.removeEventListener('keydown', V.onKey); if (V.pdf && !V.edit) { rec.lastPage = V.cur >= V.N ? 1 : V.cur; A.persist(rec).catch(() => {}); } window.removeEventListener('resize', V.onResize); document.removeEventListener('visibilitychange', V.onVis); Object.values(V.tasks).forEach((t) => t && t.cancel && t.cancel()); V.pdf && V.pdf.destroy(); document.removeEventListener('selectionchange', V.onSel); if (V.wl) V.wl.release().catch(() => {}); if (A.V === V) A.V = null; A.imgs = {}; A.imgData = {}; }, async () => !(V.edit && V.dirty) || A.confirm('You have unsaved edits. Leave without saving?', 'Leave', true));
   V.applyRead(); V.wake();
   const resume = !o.page && rec.lastPage > 1 ? rec.lastPage : 0; const ok = await V.open(blob, o.page || resume || 1); if (!ok) return A.pop(); if (resume && V.N >= resume) A.toast(`Continued from page ${resume}`);
   if (o.edit) A.edToggle && A.edToggle(V, 'edit');

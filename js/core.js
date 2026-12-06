@@ -46,6 +46,7 @@ const IC = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+  vgrid: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 4v16M4 12h16"/>', vlist: '<rect x="4" y="5" width="16" height="5.5" rx="2"/><rect x="4" y="13.5" width="16" height="5.5" rx="2"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   moon: '<path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -57,7 +58,7 @@ const IC = {
   print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   undo: '<path d="M4 12l5-5M4 12l5 5M4 12h11a5 5 0 010 9h-3"/>', redo: '<path d="M20 12l-5-5M20 12l-5 5M20 12H9a5 5 0 000 9h3"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
-  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>', refresh: '<path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4"/>', selall: '<path d="M3.5 7l2 2 3.5-3.5M3.5 16l2 2 3.5-3.5M12 8h8.5M12 17h8.5"/>', rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>', refresh: '<path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 017.5 4H15"/>', selall: '<path d="M3.5 7l2 2 3.5-3.5M3.5 16l2 2 3.5-3.5M12 8h8.5M12 17h8.5"/>', rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
   merge: '<path d="M6 4v6a4 4 0 004 4h4M18 4v6a4 4 0 01-4 4M12 14v6M9 17l3 3 3-3"/>',
   split: '<path d="M12 3v7M12 10L5 20M12 10l7 10"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
   type: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', pen: '<path d="M4 20c4-1 5-6 8-6s1 4 4 4 3-3 4-5"/>',
@@ -102,7 +103,7 @@ A.db = (() => {
     return new Promise((res, rej) => { const t = d.transaction(s, mode); const rq = fn(t.objectStore(s)); t.oncomplete = () => res(rq && rq.result); t.onerror = t.onabort = () => rej(t.error); });
   };
   /* every change to an app file is time-stamped so syncing can tell which copy is newer; permanent deletions are remembered (only while signed in) */
-  const stamp = (s, o) => { if (s === 'files' && o && !A._noStamp) { o.mod = Date.now(); if (o.blob && o._bsz !== o.blob.size) { o._bsz = o.blob.size; o.bmod = o.mod; } } return o; };
+  const stamp = (s, o) => { if (s === 'files' && o && !A._noStamp) { o.mod = Date.now(); if (o.blob && o._bsz !== o.blob.size) { o._bsz = o.blob.size; o.bmod = o.mod; } A.g && A.g.touch && A.g.touch(); } return o; };
   const gone = (s, ids) => { if (s !== 'files' || A._noStamp || !localStorage.getItem('gsu')) return; try { const g = JSON.parse(localStorage.getItem('syncGone') || '{}'); ids.forEach((i) => (g[i] = Date.now())); localStorage.setItem('syncGone', JSON.stringify(g)); } catch (e) { /* ignore */ } };
   return { all: (s) => run(s, 'readonly', (st) => st.getAll()), get: (s, id) => run(s, 'readonly', (st) => st.get(id)), put: (s, o) => run(s, 'readwrite', (st) => st.put(stamp(s, o))), del: (s, id) => { gone(s, [id]); return run(s, 'readwrite', (st) => st.delete(id)); },
     putMany: (s, arr) => run(s, 'readwrite', (st) => { arr.forEach((o) => st.put(stamp(s, o))); return null; }), delMany: (s, ids) => { gone(s, ids); return run(s, 'readwrite', (st) => { ids.forEach((i) => st.delete(i)); return null; }); } };

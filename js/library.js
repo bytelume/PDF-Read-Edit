@@ -57,7 +57,16 @@ L.addLinked = async () => {
 };
 /* ----- linked (device) files and folders: place them in app folders, remove them, or delete them from the device ----- */
 L.folderPath = (f) => { const p = []; let x = f; while (x) { p.unshift(x.name); x = L.folders.find((y) => y.id === x.parent); } return p.join(' / '); };
-L.pickFolder = async () => { const to = await A.sheet('Move to', [{ k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: L.folderPath(f), icon: 'folder' }))]); return to ? (to === '_root' ? null : to) : undefined; };
+L.pickFolder = async () => {
+  const to = await A.sheet('Move to', [{ k: '_new', label: 'New folder…', icon: 'plus' }, { k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: L.folderPath(f), icon: 'folder' }))]);
+  if (!to) return undefined; if (to === '_root') return null;
+  if (to === '_new') {
+    const n = await A.prompt('New folder name'); if (!n || !n.trim()) return undefined;
+    let parent = null; if (L.folders.length) { const where = await A.sheet('Create it inside', [{ k: '_root', label: 'Home', icon: 'home' }, ...L.folders.map((f) => ({ k: f.id, label: L.folderPath(f), icon: 'folder' }))]); if (!where) return undefined; parent = where === '_root' ? null : where; }
+    const f = { id: uid(), name: n.trim(), parent }; await A.db.put('folders', f); L.folders.push(f); return f.id;
+  }
+  return to;
+};
 L.devPerm = async (h) => { try { return (await h.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { return false; } };
 /* really delete one file from the device (needs write permission) */
 L.devDelete = async (r) => {
@@ -162,7 +171,7 @@ L.render = () => {
   $('#selhdr').hidden = !L.selMode; $('#app header.top:not(#selhdr)').hidden = L.selMode; if (L.selMode) $('#selttl').textContent = `${L.sel.size} selected`;
   $('#chips').hidden = !files; $('.fab').hidden = !files || L.selMode; $('#ttl').textContent = { files: 'PDF Read&Edit', tools: 'Tools', bin: 'Bin', set: 'Settings' }[L.tab];
   ['view', 'search', 'sort'].forEach((k) => ($(`[data-a=${k}]`).hidden = !files));
-  $('[data-a=view]').innerHTML = A.ic(A.set.view === 'list' ? 'grid' : 'list');
+  $('[data-a=view]').innerHTML = A.ic(A.set.view === 'list' ? 'vgrid' : 'vlist');
   if (!files) $('#sbar').hidden = true;
   if (files) $('#chips').innerHTML = [['all', 'All'], ['pdf', 'PDF'], ['word', 'Word'], ['excel', 'Excel'], ['ppt', 'PPT'], ['txt', 'TXT'], ['fav', 'Favorites'], ['folders', 'Folders'], ['device', 'Device']].map(([k, t]) => `<button class="chip ${L.filter === k ? 'on' : ''}" data-f="${k}">${t}</button>`).join('');
   const c = $('#content'); c.className = A.set.view === 'grid' && files ? 'grid' : '';
@@ -221,7 +230,11 @@ const TOOLS = [
   ['img2pdf', 'Images to PDF', 'image', '#34a86b'], ['pdf2img', 'PDF to Images', 'image', '#2ba3e0'], ['numbers', 'Page numbers', 'hash', '#6d8f1f'],
   ['watermark', 'Watermark', 'drop', '#0b8fb3'], ['unlock', 'Remove protection', 'unlock', '#64748b'], ['sigs', 'My signatures', 'sign', '#6366f1'],
 ];
-L.rTools = (c) => { c.innerHTML = `<div class="tgrid">${TOOLS.map(([k, n, i, col]) => `<button class="tcard" data-a="tool" data-k="${k}"><div class="tic" style="background:${col}22;color:${col}">${A.ic(i)}</div><div class="tn">${n}</div></button>`).join('')}</div>`; };
+const TGROUPS = [['Edit & organize', ['editpdf', 'pages', 'merge', 'split', 'numbers', 'watermark', 'sigs']], ['Convert from PDF', ['pdf2word', 'pdf2text', 'pdf2img']], ['Convert to PDF', ['word2pdf', 'text2pdf', 'txt2pdf', 'img2pdf']], ['Shrink & protect', ['compress', 'unlock']]];
+L.rTools = (c) => {
+  const card = ([k, n, i, col]) => `<button class="tcard" data-a="tool" data-k="${k}"><div class="tic" style="background:${col}22;color:${col}">${A.ic(i)}</div><div class="tn">${n}</div></button>`;
+  c.innerHTML = TGROUPS.map(([title, ids]) => `<section class="tgrp"><h3 class="tgt">${title}</h3><div class="tgrid">${ids.map((id) => card(TOOLS.find((t) => t[0] === id))).join('')}</div></section>`).join('');
+};
 
 L.rSet = async (c) => {
   if (A.apkOk === undefined && A.APK_URL) { A.apkOk = false; fetch(A.APK_URL, { method: 'HEAD', cache: 'no-store' }).then((r) => { A.apkOk = r.ok; if (r.ok && L.tab === 'set') L.render(); }).catch(() => {}); }
@@ -249,7 +262,7 @@ L.click = async (e) => {
   }
   const sb = $('#sbar'); if (sb && !sb.hidden && !e.target.closest('#sbar') && !e.target.closest('[data-a=search]')) { sb.hidden = true; L.render(); }
   const t = e.target.closest('[data-tab],[data-f],[data-a]'); if (!t) return;
-  if (t.dataset.tab) { if (L.tab !== t.dataset.tab) { L.tab = t.dataset.tab; const c = $('#content'); if (c) c.scrollTop = 0; } return L.render(); }
+  if (t.dataset.tab) { if (L.tab !== t.dataset.tab) { L.tab = t.dataset.tab; const c = $('#content'); if (c) c.scrollTop = 0; } else if (L.tab === 'files') { L.folder = null; L.filter = 'all'; L.q = ''; const c = $('#content'); if (c) c.scrollTop = 0; } return L.render(); }
   if (t.dataset.f) { L.filter = t.dataset.f; L.limit = 300; return L.render(); }
   const a = t.dataset.a, id = t.dataset.id, r = id && L.rec(id);
   switch (a) {
@@ -350,7 +363,13 @@ L.selAction = async (a) => {
     L.selMode = false; L.sel.clear(); return L.render();
   }
   if (a === 'smore') {
-    const k = await A.sheet(`${recs.length} selected`, [{ k: 'fav', label: recs.every((r) => r.fav) ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, { k: 'move', label: 'Move to folder', icon: 'folder' }]); if (!k) return;
+    const k = await A.sheet(`${recs.length} selected`, [{ k: 'fav', label: recs.every((r) => r.fav) ? 'Remove from favorites' : 'Add to favorites', icon: 'star' }, { k: 'move', label: 'Move to folder', icon: 'folder' }, { k: 'dl', label: recs.length > 1 ? `Download all (${recs.length}) as a ZIP` : 'Download', icon: 'download' }]); if (!k) return;
+    if (k === 'dl') {
+      const b = A.busy('Preparing download…'); try {
+        if (recs.length === 1) A.download(recs[0].name, await A.getBlob(recs[0]));
+        else { const z = new JSZip(), used = new Set(); let i = 0; for (const r of recs) { b.set(r.name, ++i / recs.length); let nm = r.name, k2 = 1; while (used.has(nm)) nm = r.name.replace(/(\.[^.]*)?$/, ` (${k2++})$1`); used.add(nm); z.file(nm, await A.getBlob(r)); } b.set('Packing…', 1); A.download('PDF-Read-Edit-files.zip', await z.generateAsync({ type: 'blob', compression: 'STORE' })); }
+      } catch (e) { console.error(e); A.toast('Could not download: ' + e.message, 4000); } finally { b.done(); } return;
+    }
     if (k === 'fav') { const v = recs.every((r) => r.fav) ? 0 : 1; recs.forEach((r) => (r.fav = v)); await A.db.putMany('files', lib); await A.db.putMany('devfiles', recs.filter((r) => r.dev)); }
     if (k === 'move') { const to = await L.pickFolder(); if (to === undefined) return; recs.forEach((r) => (r.folder = to)); await A.db.putMany('files', lib); await A.db.putMany('devfiles', recs.filter((r) => r.dev)); }
     L.selMode = false; L.sel.clear(); L.render();

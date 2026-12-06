@@ -1,7 +1,7 @@
 /* Service Worker — do not edit the lists by hand: run  node build.js  after any change.
    CORE files are stored when the app is installed (the app then works offline).
    OPTIONAL files (OCR models, CJK maps, PDF fonts) are stored in the background so a slow connection can never break the install. */
-const VERSION = 'v4fc17b7ccb';
+const VERSION = 'vfb99316323';
 const CACHE = 'pdfreader-' + VERSION;
 const SHARE = 'pdfreader-share';
 const CORE = [/*CORE_START*/
@@ -23,6 +23,7 @@ const CORE = [/*CORE_START*/
   "./js/app-config.js",
   "./js/bookmarks.js",
   "./js/core.js",
+  "./js/decrypt.js",
   "./js/editor.js",
   "./js/library.js",
   "./js/links.js",
@@ -228,6 +229,9 @@ const OPTIONAL = [/*OPT_START*/
   "./lib/ocr/tesseract-core-simd-lstm.wasm.js",
   "./lib/ocr/tesseract.min.js",
   "./lib/ocr/worker.min.js",
+  "./lib/qpdf/LICENSE-qpdf-wasm.txt",
+  "./lib/qpdf/qpdf.js",
+  "./lib/qpdf/qpdf.wasm",
   "./lib/standard_fonts/FoxitDingbats.pfb",
   "./lib/standard_fonts/FoxitFixed.pfb",
   "./lib/standard_fonts/FoxitFixedBold.pfb",

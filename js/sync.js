@@ -18,9 +18,18 @@ A.g.paint = () => {
   const b = $('#acctb'); if (!b) return; b.hidden = !A.g.enabled(); if (b.hidden) return;
   b.innerHTML = A.g.user && A.g.user.pic ? `<img class="avatar" alt="" referrerpolicy="no-referrer" src="${esc(A.g.user.pic)}">` : A.ic('user'); b.style.color = A.g.user ? 'var(--pri)' : '';
 };
+/* Automatic sync. A browser only lets a page open Google's small permission window right after a tap, so the sync starts by itself when
+   a token is still valid, and otherwise at the very next tap (a window may flash for a moment, at most about once an hour). */
+A.g.auto = () => localStorage.getItem('gAuto') !== '0';
+A.g.touch = () => { if (!A.g.user || !A.g.auto()) return; A.g.need = true; clearTimeout(A.g._t); A.g._t = setTimeout(A.g.flush, 12000); };
+A.g.flush = () => { if (!A.g.user || !A.g.auto() || A.g.busy || !A.g.need) return; if (A.g.token && Date.now() < A.g.exp) A.g.sync(true); };
 A.g.start = () => {
-  A.g.paint(); if (!A.g.enabled() || A.g.user) return;
-  setTimeout(() => A.g.oneTap(), 1500); /* the Google account pop-up for anyone who is not signed in */
+  A.g.paint();
+  if (!A.g.enabled()) return;
+  if (!A.g.user) { setTimeout(() => A.g.oneTap(), 1500); return; } /* the Google account pop-up for anyone who is not signed in */
+  if (A.g.auto() && Date.now() - (+localStorage.getItem('syncAt') || 0) > 5 * 60 * 1000) A.g.need = true;
+  document.addEventListener('pointerdown', () => { if (A.g.user && A.g.auto() && A.g.need && !A.g.busy && !document.querySelector('.ovl')) { A.g.need = false; A.g.sync(true); } }, true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && A.g.user && A.g.auto() && Date.now() - (+localStorage.getItem('syncAt') || 0) > 10 * 60 * 1000) A.g.need = true; });
 };
 A.g.oneTap = async () => {
   if (!A.g.enabled() || A.g.user || A._tap || document.hidden) return; A._tap = true;
@@ -30,7 +39,7 @@ A.g.onCredential = async (r) => {
   const p = jwt(r.credential); if (!p) return A.toast('Sign-in failed');
   A.g.user = { email: p.email, name: p.name || p.email, pic: p.picture || '' }; localStorage.setItem('gsu', JSON.stringify(A.g.user)); A.g.paint();
   const ok = await A.confirm(`Signed in as ${A.g.user.email}. Allow the app to keep a copy of your files in your own Google Drive (a private area only this app can see) so they appear on your other devices?`, 'Allow & sync');
-  if (ok) A.g.sync(); else A.toast('Signed in — you can sync later from the account button', 3600);
+  localStorage.setItem('gAuto', '1'); if (ok) A.g.sync(); else A.toast('Signed in — you can sync later from the account button', 3600);
 };
 A.g.connect = () => new Promise((res, rej) => {
   loadGsi().then(() => {
@@ -58,8 +67,8 @@ const META = ['id', 'name', 'ext', 'size', 'added', 'folder', 'fav', 'bm', 'tree
 const metaOf = (f) => { const m = {}; META.forEach((k) => { if (f[k] !== undefined) m[k] = f[k]; }); return m; };
 
 /* two-way merge: the copy changed last wins; the file itself is only transferred when its content changed */
-A.g.sync = async () => {
-  if (A.g.busy) return; A.g.busy = true; const b = A.busy('Syncing with Google Drive…'); A._noStamp = true;
+A.g.sync = async (silent) => {
+  if (A.g.busy) return; A.g.busy = true; A.g.need = false; const b = silent ? { set() {}, done() {} } : A.busy('Syncing with Google Drive…'); A._noStamp = true;
   try {
     const L = A.lib, remote = await listAll(), byName = new Map(remote.map((f) => [f.name, f]));
     let lib = { files: [], folders: [], gone: {} }; if (byName.has('library.json')) lib = Object.assign(lib, JSON.parse(await (await download(byName.get('library.json').id)).text()));
@@ -88,8 +97,8 @@ A.g.sync = async () => {
     for (const id of Object.keys(gone)) if (byName.has('f_' + id)) { try { await api(`https://www.googleapis.com/drive/v3/files/${byName.get('f_' + id).id}`, { method: 'DELETE' }); } catch (e) { /* ignore */ } merged.delete(id); }
     b.set('Saving the list…', 0.9);
     await upload('library.json', new Blob([JSON.stringify({ files: [...merged.values()], folders: [...fm.values()].map((f) => ({ id: f.id, name: f.name, parent: f.parent })), gone, at: Date.now() })], { type: 'application/json' }), byName.has('library.json') ? byName.get('library.json').id : null);
-    localStorage.setItem('syncAt', String(Date.now())); b.done(); L.render(); A.toast(`Synced — ${up} uploaded, ${down} downloaded${rm ? `, ${rm} removed` : ''}`, 3800);
-  } catch (e) { b.done(); console.error(e); A.toast(String(e.message || e).slice(0, 140), 5000); }
+    localStorage.setItem('syncAt', String(Date.now())); b.done(); L.render(); if (!silent || up || down || rm) A.toast(`Synced ✓ — ${up} uploaded, ${down} downloaded${rm ? `, ${rm} removed` : ''}`, 3200);
+  } catch (e) { b.done(); console.error(e); A.g.need = true; if (!silent || !/closed|not given|popup/i.test(String(e.message))) A.toast(String(e.message || e).slice(0, 140), 5000); }
   finally { A._noStamp = false; A.g.busy = false; b.done(); }
 };
 
@@ -102,8 +111,9 @@ A.g.account = async () => {
     return A.modal({ title: 'Sign in with Google', body: '<div style="line-height:1.7;color:var(--tx2);margin-bottom:14px">Sign in to keep your files on all your devices. Your files are copied to your own Google Drive, in a private area only this app can see.</div><div id="gbtn" style="display:flex;justify-content:center;min-height:44px"></div>', actions: [{ k: 'c', label: 'Not now' }], onOpen: (o) => google.accounts.id.renderButton($('#gbtn', o), { theme: 'outline', size: 'large', width: 260, text: 'continue_with', shape: 'pill' }) });
   }
   const at = +localStorage.getItem('syncAt') || 0;
-  const k = await A.sheet(`${A.g.user.name} — ${A.g.user.email}${at ? ' · synced ' + fmtDate(at) : ''}`, [{ k: 'sync', label: 'Sync now', icon: 'refresh' }, { k: 'out', label: 'Sign out', icon: 'x', danger: 1 }]); if (!k) return;
+  const k = await A.sheet(`${A.g.user.name} — ${A.g.user.email}${at ? ' · synced ' + fmtDate(at) : ''}`, [{ k: 'sync', label: 'Sync now', icon: 'refresh' }, { k: 'auto', label: A.g.auto() ? 'Automatic sync: ON (tap to turn off)' : 'Automatic sync: OFF (tap to turn on)', icon: 'check' }, { k: 'out', label: 'Sign out', icon: 'x', danger: 1 }]); if (!k) return;
   if (k === 'sync') return A.g.sync();
+  if (k === 'auto') { localStorage.setItem('gAuto', A.g.auto() ? '0' : '1'); A.toast(A.g.auto() ? 'Automatic sync is on' : 'Automatic sync is off'); if (A.g.auto()) A.g.need = true; return; }
   if (!(await A.confirm('Sign out? Your files stay on this device and in your Google Drive; syncing stops until you sign in again.', 'Sign out', true))) return;
   try { if (A.g.token && window.google) google.accounts.oauth2.revoke(A.g.token, () => {}); if (window.google) google.accounts.id.disableAutoSelect(); } catch (e) { /* ignore */ }
   A.g.user = null; A.g.token = null; localStorage.removeItem('gsu'); localStorage.removeItem('syncGone'); A._tap = false; A.g.paint(); A.toast('Signed out');

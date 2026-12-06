@@ -90,6 +90,12 @@ function edTool(V, t, keep) {
 }
 function select(V, a) { V.sel = a; const sb = $('.selbar', V.el); sb.hidden = false; $('[data-v=selEdit]', sb).hidden = a.t !== 'tx'; setClass(V); V.redraw(a.p); }
 function deselect(V, quiet) { const p = V.sel && V.sel.p; V.sel = null; $('.selbar', V.el).hidden = true; setClass(V); if (!quiet && p != null) V.redraw(p); }
+/* highlights created from selected text: switches to edit mode if needed; the tick saves them */
+A.edAddHighlights = async (V, items) => {
+  if (!V.edit) await A.edToggle(V, 'edit'); snapshot(V); V.colors = V.colors || {}; const c = (V.colors.hl) || PAL[0], o = V.hlOp || A.set.hlOp || 0.5;
+  items.forEach(({ p, rects }) => { (V.ann[p] = V.ann[p] || []).push({ id: nid(), t: 'hl', p, rects, c, o }); V.redraw(p); });
+  A.toast('Highlighted — tap ✓ to save', 3000);
+};
 A.edSel = async (V, act) => {
   const s = V.sel; if (!s) return;
   if (act === 'selDone') return deselect(V);
@@ -246,7 +252,7 @@ A.sigPicker = async () => {
 
 /* ---------- Save: merge the annotations into the PDF ---------- */
 A.edBuild = async (V) => {
-  const { PDFDocument, rgb, degrees, LineCapStyle, BlendMode } = PDFLib; const doc = await PDFDocument.load(V.bytes);
+  const { PDFDocument, rgb, degrees, LineCapStyle, BlendMode } = PDFLib; const doc = await A.pdfLoad(V.bytes, undefined, V.pw);
   const col = (h) => { const n = parseInt(h.slice(1), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
   const toBytes = (d) => Uint8Array.from(atob(d.split(',')[1]), (c) => c.charCodeAt(0));
   for (const [pi, list] of Object.entries(V.ann)) {

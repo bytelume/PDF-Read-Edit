@@ -25,9 +25,9 @@ A.pickLib = async ({ multiple, title, exts, accept, list }) => {
 };
 A.pickPdfs = (multiple, title) => A.pickLib({ multiple, title, exts: ['pdf'], accept: '.pdf,application/pdf' });
 A.openPw = async (blob) => {
-  let prot = false; const task = pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...A.PDFOPTS });
-  task.onPassword = (cb, reason) => { prot = true; A.prompt(reason === 2 ? 'Wrong password' : 'Enter the file password', '', { type: 'password' }).then((pw) => (pw == null ? task.destroy() : cb(pw))); };
-  try { const pdf = await task.promise; return { pdf, prot }; } catch (e) { return null; }
+  let prot = false, used = ''; const task = pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), ...A.PDFOPTS });
+  task.onPassword = (cb, reason) => { prot = true; A.prompt(reason === 2 ? 'Wrong password' : 'Enter the file password', '', { type: 'password' }).then((pw) => { if (pw == null) task.destroy(); else { used = pw; cb(pw); } }); };
+  try { const pdf = await task.promise; return { pdf, prot, pw: used }; } catch (e) { return null; }
 };
 /* render PDF pages to JPEG and rebuild a PDF (used for strong compression / removing a password) */
 /* the links of one page, in the coordinates of a rasterized page (picture-only page, no rotation) */
@@ -98,7 +98,7 @@ const textToHtml = (t) => t.replace(/\r\n?/g, '\n').split('\n').map((l) => `<p d
 const ink = async (pdf, n) => { const p = await pdf.getPage(n), vp = p.getViewport({ scale: 0.3 }); const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: vp }).promise; const d = x.getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) k++; return k / (c.width * c.height); };
 A.mergeSafe = async (files, prog) => {
   const { PDFDocument } = PDFLib; const out = await PDFDocument.create(), docs = [], map = [], offs = [], trees = []; let off = 0;
-  for (const f of files) { const d = await PDFDocument.load(await f.blob.arrayBuffer()); docs.push(d); offs.push(off); off += d.getPageCount(); }
+  for (const f of files) { const d = await A.pdfLoad(await f.blob.arrayBuffer()); docs.push(d); offs.push(off); off += d.getPageCount(); }
   /* every file's own bookmarks go under one entry named after the file (page numbers shifted) */
   const shift = (nodes, o) => nodes.map((n) => ({ ...n, page: n.page ? n.page + o : n.page, children: shift(n.children || [], o) }));
   for (const [k, f] of files.entries()) { let tr = []; try { const js = await A.loadPdfJs(f.blob); tr = await A.ol.fromPdfjs(js); if (f.rec) tr = A.ol.sync(f.rec, tr); js.destroy(); } catch (e) { tr = []; } trees.push({ title: baseOf(f.name), page: offs[k] + 1, children: shift(A.ol.clone(tr), offs[k]) }); }
@@ -110,9 +110,9 @@ A.mergeSafe = async (files, prog) => {
     const outJs = await pdfjsLib.getDocument({ data: bytes.slice(), ...A.PDFOPTS }).promise; const srcJs = []; const bad = new Set();
     for (let i = 0; i < map.length; i++) { prog && prog(`Checking page ${i + 1} of ${map.length}`, (i + 1) / map.length); const [k, j] = map[i]; if ((await ink(outJs, i + 1)) < 0.0005) { srcJs[k] = srcJs[k] || (await A.loadPdfJs(files[k].blob)); if ((await ink(srcJs[k], j + 1)) > 0.002) bad.add(i); } }
     if (bad.size) { /* a page came out blank: replace just that page by a picture of the original, keep everything else (links and bookmarks too) */
-      const fixedDoc = await PDFDocument.load(bytes), pgs = fixedDoc.getPages(), rep = await PDFDocument.create();
+      const fixedDoc = await A.pdfLoad(bytes), pgs = fixedDoc.getPages(), rep = await PDFDocument.create();
       for (const i of bad) { const [k, j] = map[i]; await A.rasterPage(rep, srcJs[k], j + 1, 2, 0.9); }
-      const sub = [...bad]; const copies = await fixedDoc.copyPages(await PDFDocument.load(await rep.save()), sub.map((_, n) => n));
+      const sub = [...bad]; const copies = await fixedDoc.copyPages(await A.pdfLoad(await rep.save()), sub.map((_, n) => n));
       sub.forEach((i, n) => { const old = pgs[i], annots = old.node.Annots(); fixedDoc.removePage(i); fixedDoc.insertPage(i, copies[n]); void annots; });
       bytes = await fixedDoc.save(); fixed = bad.size;
     }
@@ -309,7 +309,7 @@ A.tools = {
     const r = await A.modal({ title: 'Compress PDF', body: `<div class="seg" id="cl" style="flex-direction:column"><button data-l="0" class="on">Light — repackages only (often saves little)</button><button data-l="1">Medium — good quality images</button><button data-l="2">Strong — smallest size</button></div><div style="font-size:12px;color:var(--tx2);margin-top:12px;line-height:1.7">Medium and Strong turn pages into images, so the text can no longer be selected. Links and bookmarks are kept.</div><label class="lbl">File name</label><input id="cn" value="${esc(baseOf(f.name))}-compressed">`, actions: [{ k: 'c', label: 'Cancel' }, { k: 'ok', label: 'Save', p: 1 }], onOpen: (o) => segSet(o, '#cl'), collect: (o) => ({ l: +$('#cl .on', o).dataset.l, n: $('#cn', o).value }) });
     if (r.k !== 'ok') return; const b = A.busy('Compressing…');
     try {
-      let bytes; if (r.v.l === 0) { const d = await PDFLib.PDFDocument.load(await f.blob.arrayBuffer()); bytes = await d.save({ useObjectStreams: true }); } else { const o = await A.openPw(f.blob); if (!o) { b.done(); return; } bytes = await A.rasterize(o.pdf, r.v.l === 1 ? 1.5 : 1.0, r.v.l === 1 ? 0.6 : 0.45, (m, p) => b.set(m, p), await keepOf(o.pdf, f.rec)); }
+      let bytes; if (r.v.l === 0) { const d = await A.pdfLoad(await f.blob.arrayBuffer()); bytes = await d.save({ useObjectStreams: true }); } else { const o = await A.openPw(f.blob); if (!o) { b.done(); return; } bytes = await A.rasterize(o.pdf, r.v.l === 1 ? 1.5 : 1.0, r.v.l === 1 ? 0.6 : 0.45, (m, p) => b.set(m, p), await keepOf(o.pdf, f.rec)); }
       b.done(); const blob = new Blob([bytes], { type: 'application/pdf' }), pct = Math.round((1 - blob.size / f.blob.size) * 100);
       if (blob.size >= f.blob.size && !(await A.confirm(`The size did not shrink (${fmtSize(f.blob.size)} → ${fmtSize(blob.size)}). Save anyway?`, 'Save'))) return;
       const name = pdfName(r.v.n, 'compressed'); await A.saveBlob(name, blob); A.toast(pct > 0 ? `Saved — ${pct}% smaller (${fmtSize(f.blob.size)} → ${fmtSize(blob.size)})` : 'Saved', 3600);
@@ -322,10 +322,10 @@ A.tools = {
     if (f.rec && f.rec.enc) {
       const pw = await A.prompt('Enter the password to remove the lock', '', { type: 'password' }); if (pw == null) return; let blob; try { blob = await A.crypto.dec(f.rec, pw); } catch (e) { return A.toast('Wrong password'); }
       f.rec.blob = blob; delete f.rec.enc; f.rec.size = blob.size; f.rec._n = undefined; await A.lib.save(f.rec); return A.toast('Protection removed'); }
-    const o = await A.openPw(f.blob); if (!o) return A.toast('Could not open the file'); if (!o.prot) return A.toast('This file is not password protected');
-    if (!(await A.confirm('To remove the password, the pages are rebuilt as images: text can no longer be selected in the new copy. Links and bookmarks are kept. Your original stays untouched. Continue?', 'Continue'))) return;
+    const o = await A.openPw(f.blob); if (!o) return A.toast('Could not open the file');
+    if (!o.prot && !(await A.hasEncrypt(f.blob))) { o.pdf.destroy(); return A.toast('This file is not protected'); }
     const b = A.busy('Removing protection…');
-    try { const bytes = await A.rasterize(o.pdf, 2, 0.85, (m, p) => b.set(m, p), await keepOf(o.pdf, null)); b.done(); await A.saveBlob(baseOf(f.name) + '-unlocked.pdf', new Blob([bytes], { type: 'application/pdf' })); A.toast('Saved unlocked copy (pages are now images)', 3600); } finally { b.done(); }
+    try { const bytes = await A.decryptPdf(await f.blob.arrayBuffer(), o.pw); o.pdf.destroy(); b.done(); await A.saveBlob(baseOf(f.name) + '-unlocked.pdf', new Blob([bytes], { type: 'application/pdf' })); A.toast('Saved an unlocked copy — text, links and bookmarks are kept', 4200); } finally { b.done(); }
   }),
   /* ----- Edit PDF (shortcut) ----- */
   editpdf: guard(async () => { const [f] = await A.pickPdfs(false, 'Choose a PDF to edit'); if (!f) return; const rec = f.rec || (await A.saveBlob(f.name, f.blob)); A.openFile(rec.id, { edit: true }); }),
@@ -339,7 +339,7 @@ A.tools = {
       actions: [{ k: 'c', label: 'Cancel' }, { k: 'ok', label: 'Save', p: 1 }], onOpen: (o) => ['#ph', '#pv', '#pf'].forEach((i) => segSet(o, i)), collect: (o) => ({ h: $('#ph .on', o).dataset.v, v: $('#pv .on', o).dataset.v, f: $('#pf .on', o).dataset.v, s: parseInt($('#ps', o).value) || 1, n: $('#pname', o).value }) });
     if (r.k !== 'ok') return; const b = A.busy('Adding page numbers…');
     try {
-      const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib; const doc = await PDFDocument.load(await f.blob.arrayBuffer()), font = await doc.embedFont(StandardFonts.Helvetica), N = doc.getPageCount(), size = 11;
+      const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib; const doc = await A.pdfLoad(await f.blob.arrayBuffer()), font = await doc.embedFont(StandardFonts.Helvetica), N = doc.getPageCount(), size = 11;
       doc.getPages().forEach((pg, i) => {
         const num = r.v.s + i, label = r.v.f === 'nn' ? `${num} / ${N + r.v.s - 1}` : r.v.f === 'pn' ? `Page ${num}` : String(num), tw = font.widthOfTextAtSize(label, size);
         const R = ((pg.getRotation().angle % 360) + 360) % 360, { width: w, height: h } = pg.getSize(), vw = R === 90 || R === 270 ? h : w, vh = R === 90 || R === 270 ? w : h;
@@ -361,7 +361,7 @@ A.tools = {
       collect: (o) => ({ t: $('#wt', o).value.trim(), s: +$('#ws', o).value, o: +$('#wo', o).value / 100, a: +$('#wa .on', o).dataset.v, c: $('#wc .on', o).dataset.v, n: $('#wname', o).value }) });
     if (r.k !== 'ok' || !r.v.t) return; const b = A.busy('Adding watermark…');
     try {
-      const { PDFDocument, degrees } = PDFLib; const doc = await PDFDocument.load(await f.blob.arrayBuffer());
+      const { PDFDocument, degrees } = PDFLib; const doc = await A.pdfLoad(await f.blob.arrayBuffer());
       const k = 3, m = document.createElement('canvas').getContext('2d'); m.font = `bold ${r.v.s * k}px Inter,"Segoe UI",Roboto,"Noto Sans Arabic",Arial,sans-serif`; const tw = Math.ceil(m.measureText(r.v.t).width) + 20 * k;
       const c = document.createElement('canvas'); c.width = tw; c.height = Math.ceil(r.v.s * k * 1.5); const x = c.getContext('2d'); x.font = m.font; x.fillStyle = r.v.c; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = isRTL(r.v.t) ? 'rtl' : 'ltr'; x.fillText(r.v.t, c.width / 2, c.height / 2);
       const img = await doc.embedPng(Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (ch) => ch.charCodeAt(0))), iw = c.width / k, ih = c.height / k;

@@ -39,7 +39,7 @@ A.bmPanel = (V) => {
   };
   const save = async () => {
     const b = A.busy('Writing bookmarks into the PDF…'); let blob;
-    try { const doc = await PDFLib.PDFDocument.load(V.bytes, { updateMetadata: false }); A.ol.write(doc, tree()); blob = new Blob([await doc.save()], { type: 'application/pdf' }); } catch (e) { b.done(); console.error(e); return A.toast('Could not write the bookmarks'); } b.done();
+    try { const doc = await A.pdfLoad(V.bytes, { updateMetadata: false }, V.pw); A.ol.write(doc, tree()); blob = new Blob([await doc.save()], { type: 'application/pdf' }); } catch (e) { b.done(); console.error(e); return A.toast('Could not write the bookmarks'); } b.done();
     if (await A.saveChoice({ rec: rec(), blob, suffix: '-bookmarks.pdf', V, before: V.bytes.length, treeSaved: true })) render();
   };
   el.addEventListener('click', async (e) => {

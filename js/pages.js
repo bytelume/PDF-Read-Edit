@@ -37,7 +37,7 @@ const gcDoc = (doc) => {
 /* Rearrange pages INSIDE the original file: forms, tags, page labels, layers and attachments stay. Returns null when a deleted page is still
    referenced from somewhere (then its content would stay hidden inside the file) — the caller falls back to a clean rebuild. */
 const rebuildInPlace = async (bytes, items, opts) => {
-  const { PDFDocument, PDFName, degrees } = PDFLib, doc = await PDFDocument.load(bytes, { updateMetadata: false }), orig = doc.getPages();
+  const { PDFDocument, PDFName, degrees } = PDFLib, doc = await A.pdfLoad(bytes, { updateMetadata: false }), orig = doc.getPages();
   const used = new Set(items.filter((i) => !i.img).map((i) => i.src)), removed = orig.filter((_, i) => !used.has(i));
   A.links.prepare(doc); const final = [], firstUse = new Set(); let formCopies = false;
   for (const it of items) {
@@ -57,7 +57,7 @@ const rebuildInPlace = async (bytes, items, opts) => {
 };
 A.rebuildFull = async (bytes, items, opts = {}) => {
   try { const r = await rebuildInPlace(bytes, items, opts); if (r) return r; } catch (e) { console.warn('in-place rebuild not possible, using a clean copy', e); }
-  const { PDFDocument, degrees } = PDFLib; const src = await PDFDocument.load(bytes, { updateMetadata: false }), out = await PDFDocument.create();
+  const { PDFDocument, degrees } = PDFLib; const src = await A.pdfLoad(bytes, { updateMetadata: false }), out = await PDFDocument.create();
   const lost = lostOf(src); A.links.prepare(src);
   try { const t = src.getTitle(), au = src.getAuthor(), su = src.getSubject(); if (t) out.setTitle(t); if (au) out.setAuthor(au); if (su) out.setSubject(su); } catch (e) { /* no metadata */ }
   const pdfItems = items.filter((i) => !i.img); const copied = pdfItems.length ? await out.copyPages(src, pdfItems.map((i) => i.src)) : []; let n = 0;
@@ -88,12 +88,12 @@ A.saveChoice = async (o) => {
   if (k === 'copy') {
     const nr = await A.saveBlob(baseOf(rec.name) + suffix, blob, rec.dev ? null : rec.folder);
     nr.tree = A.ol.clone(o.tree || rec.tree || []); nr.treeDirty = !!(rec.treeDirty && !o.treeSaved); await A.persist(nr);
-    if (V && A.V === V) { await V.switchTo(nr, blob, page); A.toast(`Saved as “${nr.name}” — you are now viewing the copy`, 3600); } else A.toast('Saved as a new file'); return true;
+    if (V && A.V === V) { await V.switchTo(nr, blob, page); if (V.edit) await A.edToggle(V, 'edit'); A.toast(`Saved ✓ as “${nr.name}” — you are now viewing the copy`, 4200); } else A.toast('Saved as a new file ✓'); return true;
   }
   try { await A.updateBlob(rec, blob); } catch (e) { A.toast('Could not write to the file: ' + e.message, 4000); return false; }
   if (o.tree) rec.tree = o.tree; if (o.treeSaved) rec.treeDirty = false; await A.persist(rec);
-  if (V && A.V === V) { V.rfHtml = null; V.ann = {}; V.undo = []; V.redo = []; V.dirty = false; V.sel = null; await V.open(blob, page || V.cur); }
-  A.toast('File replaced'); return true;
+  if (V && A.V === V) { V.rfHtml = null; V.ann = {}; V.undo = []; V.redo = []; V.dirty = false; V.sel = null; await V.open(blob, page || V.cur); if (V.edit) await A.edToggle(V, 'edit'); }
+  A.toast('Saved ✓ — the file now contains your changes', 3800); return true;
 };
 
 /* "1-5, 8 6-7" → [{label, pages:[0-based…]}] in the order typed */
@@ -180,7 +180,7 @@ A.pageManager = async (rec, blob, V) => {
   const tree = A.ol.clone(A.ol.sync(rec, await A.ol.fromPdfjs(pdf)));
   let items = Array.from({ length: pdf.numPages }, (_, i) => ({ id: uid(), src: i, rot: 0 })); const sel = new Set(); let hist = [], dirty = false, supClick = false; const imgTh = {};
   const el = document.createElement('div'); el.className = 'screen';
-  el.innerHTML = `<header class="top"><button class="ib" data-m="back">${A.ic('back')}</button><div class="ttl" style="font-size:18px">Organize <small id="cnt" style="color:var(--tx2);font-weight:500"></small></div><button class="ib" data-m="undo">${A.ic('undo')}</button><button class="ib" data-m="all" title="Select all">${A.ic('selall')}</button><button class="chip" data-m="split" style="flex:none;margin:0 2px;color:var(--pri);font-weight:600">Split</button><button class="ib" data-m="apply" style="color:var(--pri)">${A.ic('check')}</button></header>
+  el.innerHTML = `<header class="top"><button class="ib" data-m="back">${A.ic('back')}</button><div class="ttl" style="font-size:18px">Organize <small id="cnt" style="color:var(--tx2);font-weight:500"></small></div><button class="ib" data-m="undo">${A.ic('undo')}</button><button class="chip" data-m="split" style="flex:none;margin:0 2px;color:var(--pri);font-weight:600">Split</button><button class="ib" data-m="apply" title="Save" style="color:var(--pri)">${A.ic('check')}</button></header>
   <div class="sbody" style="padding:0 10px"><div class="pgrid"></div></div>
   <footer class="hud" style="position:fixed"><div class="tools">
     <button data-m="all" id="allb">${A.ic('selall')}<span>Select all</span></button><button data-m="dup" style="color:#34a86b">${A.ic('dup')}Duplicate</button><button data-m="rot">${A.ic('rotR')}Rotate</button><button data-m="del">${A.ic('trash')}Delete</button>
@@ -265,7 +265,7 @@ A.pageManager = async (rec, blob, V) => {
       try { const r = await A.rebuildFull(bytes, items.filter((i) => sel.has(i.id)), { tree }); bz.done(); if (r.lost.length) A.toast(`Note: ${r.lost.join(', ')} are not kept in extracted pages`, 4500); await A.deliver(baseOf(rec.name) + '-extract.pdf', new Blob([r.bytes], { type: 'application/pdf' })); } catch (err) { bz.done(); console.error(err); A.toast('Extraction failed'); }
     }
     else if (a === 'apply') {
-      if (!dirty) { if (sel.size === items.length) sel.clear(); else items.forEach((i) => sel.add(i.id)); draw(); return A.toast(sel.size ? 'All pages selected' : 'Selection cleared', 1600); }
+      if (!dirty) return A.toast('No changes to save yet');
       const dupMode = items.some((i) => i.dup) && A.ol.count(tree) ? await A.ol.dupDlg() : 'none'; const bz = A.busy('Building file…');
       try {
         const r = await A.rebuildFull(bytes, items, { tree, dupMode }); bz.done(); if (r.lost.length && !(await A.confirm(`This PDF has ${r.lost.join(', ')} that cannot be kept when pages are rearranged. Save the result as a new file anyway? (Your original stays untouched.)`, 'Continue'))) return; const out = new Blob([r.bytes], { type: 'application/pdf' });

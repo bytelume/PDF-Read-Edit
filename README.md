@@ -43,3 +43,8 @@ A new version is downloaded in the background and waits; the app asks "Reload no
 * **Organizer** now edits the file in place, so form fields, tags, labels, layers and attachments survive; if a deleted page is still referenced from somewhere the app falls back to a clean copy and says what is dropped.
 * **Merge / strong compress / remove password** keep links and bookmarks.
 * Images and text can be tilted (turn handle, ±15° buttons); highlight opacity slider; zoom button in the viewer's top bar; plain-text web addresses are tappable.
+
+## v8.4
+* **Files with editing restrictions** (open fine, but forbid changes) are now unlocked on the fly with QPDF (WebAssembly, `lib/qpdf/`, Apache-2.0 licence included) — highlight/edit/organize/merge work on them. "Remove protection" keeps text, links and bookmarks.
+* Text selection: the link layer no longer blocks the text; mouse or finger select text, with a Copy / Highlight bar.
+* Tools page grouped by purpose; automatic Google Drive sync (a permission window may flash at most about once an hour — browsers only allow it right after a tap).

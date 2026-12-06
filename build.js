@@ -12,7 +12,7 @@ const list = [];
     fs.statSync(p).isDirectory() ? walk(p) : list.push('./' + path.relative(root, p).split(path.sep).join('/'));
   }
 })(root);
-const OPT = (f) => /^\.\/lib\/(ocr|cmaps|standard_fonts)\//.test(f); // big optional files are cached in the background
+const OPT = (f) => /^\.\/lib\/(ocr|cmaps|standard_fonts|qpdf)\//.test(f); // big optional files are cached in the background
 const core = list.filter((f) => !OPT(f)), opt = list.filter(OPT);
 const h = crypto.createHash('sha1');
 list.forEach((f) => h.update(f).update(fs.readFileSync(path.join(root, f))));

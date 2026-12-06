@@ -77,7 +77,7 @@ A.links.finalize = (out, first, bmPage) => {
 
 /* list every link of a document: where it is, what it points at, and its quality */
 A.links.scan = async (bytes, tree) => {
-  const P = PDFLib, doc = await P.PDFDocument.load(bytes, { updateMetadata: false }), { N, Num } = LK(), pages = doc.getPages(), nPages = pages.length;
+  const P = PDFLib, doc = await A.pdfLoad(bytes, { updateMetadata: false }), { N, Num } = LK(), pages = doc.getPages(), nPages = pages.length;
   const idx = new Map(pages.map((p, i) => [p.ref.objectNumber, i])); let names = null; const getNames = () => names || (names = nameMapOf(doc)); const links = [];
   pages.forEach((page, pi) => {
     const { width: pw, height: ph } = page.getSize(), rot = ((page.getRotation().angle % 360) + 360) % 360;
@@ -106,7 +106,7 @@ A.links.labels = async (links, pdf, onProg) => {
 };
 /* change the target of many links at once. changes: [{page, k, target:{type:'page'|'rel'|'bookmark'|'uri'|'none', ...}}] */
 A.links.apply = async (bytes, changes, tree) => {
-  const P = PDFLib, doc = await P.PDFDocument.load(bytes, { updateMetadata: false }), { N, Num, Null } = LK(), ctx = doc.context, pages = doc.getPages(), nPages = pages.length; let done = 0;
+  const P = PDFLib, doc = await A.pdfLoad(bytes, { updateMetadata: false }), { N, Num, Null } = LK(), ctx = doc.context, pages = doc.getPages(), nPages = pages.length; let done = 0;
   const dest = (pi) => ctx.obj([pages[pi].ref, N('XYZ'), Null, Null, Null]);
   for (const ch of changes) {
     const a = pages[ch.page] && pages[ch.page].node.Annots(); if (!a) continue; const d = ctx.lookup(a.get(ch.k)); if (!d || !d.set) continue; const t = ch.target;
