@@ -9,7 +9,11 @@ A.ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.md';
 A.APK_URL = 'downloads/pdf-reader.apk';
 A.devSupported = () => 'showDirectoryPicker' in window && 'showOpenFilePicker' in window;
 
-L.reload = async () => { L.files = await A.db.all('files'); L.folders = await A.db.all('folders'); L.src = await A.db.all('devsrc'); L.dev = await A.db.all('devfiles'); };
+L.reload = async () => {
+  L.files = await A.db.all('files'); L.folders = await A.db.all('folders'); L.src = await A.db.all('devsrc'); L.dev = await A.db.all('devfiles');
+  /* records saved by older versions: remember their current state so merely opening them is not counted as an edit */
+  L.files.forEach((f) => { if (f._sig === undefined) f._sig = A.sigOf('files', f); }); L.folders.forEach((f) => { if (f._sig === undefined) f._sig = A.sigOf('folders', f); });
+};
 L.rec = (id) => L.files.find((f) => f.id === id) || L.dev.find((f) => f.id === id);
 A.persist = (rec) => A.db.put(rec.dev ? 'devfiles' : 'files', rec);
 
@@ -129,7 +133,7 @@ A.updateBlob = async (rec, blob) => {
     if (!(await A.devPerm(rec.handle, true))) throw new Error('No permission to write to the original file');
     const w = await rec.handle.createWritable(); await w.write(blob); await w.close(); rec.size = blob.size; rec.added = Date.now(); await A.persist(rec); L.render(); return;
   }
-  rec.blob = blob; rec.size = blob.size; rec.added = Date.now(); rec._n = undefined; await A.db.put('files', rec); L.render();
+  rec.blob = blob; rec.size = blob.size; rec.added = Date.now(); rec.bmod = Date.now(); rec._n = undefined; await A.db.put('files', rec); L.render();
 };
 L.save = async (r) => { await A.persist(r); L.render(); };
 
@@ -328,8 +332,8 @@ L.fileMenu = async (r) => {
   else if (k === 'move') { const to = await L.pickFolder(); if (to !== undefined) { r.folder = to; L.save(r); } }
   else if (k === 'rmdev') await L.removeDevDialog([r]);
   else if (k === 'lock') {
-    if (r.enc) { const b = await plain(); if (b) { r.blob = b; delete r.enc; r.size = b.size; r._n = undefined; L.save(r); A.toast('Lock removed'); } }
-    else { const pw = await A.prompt('Choose a password (it cannot be recovered)', '', { type: 'password' }); if (pw) { const e = await A.crypto.enc(r.blob, pw); r.blob = e.blob; r.enc = e.enc; L.save(r); A.toast('File locked'); } }
+    if (r.enc) { const b = await plain(); if (b) { r.blob = b; delete r.enc; r.size = b.size; r.bmod = Date.now(); r._n = undefined; L.save(r); A.toast('Lock removed'); } }
+    else { const pw = await A.prompt('Choose a password (it cannot be recovered)', '', { type: 'password' }); if (pw) { const e = await A.crypto.enc(r.blob, pw); r.blob = e.blob; r.enc = e.enc; r.bmod = Date.now(); L.save(r); A.toast('File locked'); } }
   } else if (k === 'import') { const b = await plain(); if (b) { await A.saveBlob(r.name, b, null); A.toast('Copy saved in My Files'); } }
   else if (k === 'share') { const b = await plain(); b && A.share(r.name, b); }
   else if (k === 'dl') { const b = await plain(); b && A.download(r.name, b); }

@@ -1,4 +1,4 @@
-# PDF Read&Edit — website + web app (v8.2)
+# PDF Read&Edit — website + web app (v9)
 
 One project, two faces:
 
@@ -31,8 +31,8 @@ A new version is downloaded in the background and waits; the app asks "Reload no
 
 ## Known limits (stated honestly in the app)
 * "Replace text" only covers the old text; the new text is an image.
-* Organizing pages cannot keep form fields, page labels, layers, tags or attachments (the app warns and saves a copy).
-* "Remove password" produces an image-only copy.
+* Organizing pages edits the file in place, so form fields, page labels, layers, tags and attachments are kept. Only when a deleted page is still referenced from somewhere does the app fall back to a clean copy, and it says what is dropped.
+* "Remove protection" keeps text, links and bookmarks (QPDF); files that need a password to open still need that password.
 * PDFs made from Word/Text are images of the pages (text not selectable).
 
 ## v8.1 additions
@@ -48,3 +48,13 @@ A new version is downloaded in the background and waits; the app asks "Reload no
 * **Files with editing restrictions** (open fine, but forbid changes) are now unlocked on the fly with QPDF (WebAssembly, `lib/qpdf/`, Apache-2.0 licence included) — highlight/edit/organize/merge work on them. "Remove protection" keeps text, links and bookmarks.
 * Text selection: the link layer no longer blocks the text; mouse or finger select text, with a Copy / Highlight bar.
 * Tools page grouped by purpose; automatic Google Drive sync (a permission window may flash at most about once an hour — browsers only allow it right after a tap).
+
+## v9
+* **Icons:** new Highlight (marker) and Eraser icons.
+* **Page counter** (`1 / N`) now sits under the top bar, so it can no longer be covered by the editor toolbar, and it appears and hides together with the bars.
+* **Sync rewritten** (`js/sync.js`, `js/core.js`):
+  * A file's "last changed" time (`mod`) now changes only on real edits (rename, move, favourite, bin / restore, new content). Opening a file or remembering its last page no longer counts — before, that made an old copy look newer and brought back files you had deleted on another device.
+  * Permanent deletions of files **and folders** are always remembered (tombstones, about 6 months, also while signed out) and applied on every device. Folder renames and deletions now sync too.
+  * File content is transferred only when the content really changed, and up to 3 files at once, so syncing is much faster. The index (`library.json`) is read again before it is written, so two devices syncing at the same time no longer overwrite each other.
+  * Automatic sync **never opens a Google window**. If Google's permission has expired (about every hour) an orange dot shows on the account button; tap it → *Sync now*. Optional: account menu → "Renew permission on a tap" brings back the old behaviour (a window may flash), at most every 30 minutes.
+* Fixed outdated statements in this file and in the website guides (merge keeps bookmarks, organizing keeps form fields, remove protection keeps text); `A.VERSION` is now 9.
