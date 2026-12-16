@@ -2,7 +2,7 @@
 /* ===== Core utilities — no network access anywhere in this code ===== */
 const A = (window.A = {});
 /* App version: a single number. Increase it by 1 on every update round. */
-A.VERSION = 8;
+A.VERSION = 9;
 const $ = (s, e = document) => e.querySelector(s);
 const $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,14 +57,13 @@ const IC = {
   share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',
   print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   undo: '<path d="M4 12l5-5M4 12l5 5M4 12h11a5 5 0 010 9h-3"/>', redo: '<path d="M20 12l-5-5M20 12l-5 5M20 12H9a5 5 0 000 9h3"/>',
-  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
-  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>', refresh: '<path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 017.5 4H15"/>', selall: '<path d="M3.5 7l2 2 3.5-3.5M3.5 16l2 2 3.5-3.5M12 8h8.5M12 17h8.5"/>', rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 017.5 4H15"/>', selall: '<path d="M3.5 7l2 2 3.5-3.5M3.5 16l2 2 3.5-3.5M12 8h8.5M12 17h8.5"/>', rotL: '<path d="M4 12a8 8 0 112.5 5.8M4 4v5h5"/>', rotR: '<path d="M20 12a8 8 0 10-2.5 5.8M20 4v5h-5"/>',
   merge: '<path d="M6 4v6a4 4 0 004 4h4M18 4v6a4 4 0 01-4 4M12 14v6M9 17l3 3 3-3"/>',
   split: '<path d="M12 3v7M12 10L5 20M12 10l7 10"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
   type: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', pen: '<path d="M4 20c4-1 5-6 8-6s1 4 4 4 3-3 4-5"/>',
-  sign: '<path d="M3 16c3-6 5-6 6-2s3 2 5-3 3-1 7 0M3 21h18"/>', hl: '<path d="M9 16l-4 4h5l2-2M15 4l5 5-8 8-5-5z"/>',
+  sign: '<path d="M3 16c3-6 5-6 6-2s3 2 5-3 3-1 7 0M3 21h18"/>', hl: '<path d="M9.5 7V4.2L14.5 2V7"/><path d="M8 7h8v3.8c0 1.3 1.2 2.1 2.2 3.1 1 .9 1.3 1.8 1.3 3.2V21a1 1 0 01-1 1H5.5a1 1 0 01-1-1v-3.9c0-1.4.3-2.3 1.3-3.2 1-1 2.2-1.8 2.2-3.1z"/><path d="M4.5 18h15"/>',
   ul: '<path d="M7 4v7a5 5 0 0010 0V4M5 21h14"/>', hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v9a6 6 0 01-6 6h-1a6 6 0 01-5-3l-3-5a1.5 1.5 0 012.5-1.5L8 15z"/>',
-  eraser: '<path d="M4 16l9-9 6 6-6 6H8zM9 21h11"/>',
+  eraser: '<g transform="rotate(-45 11.5 10.5)"><rect x="3.5" y="6.25" width="16" height="8.5" rx="2.6"/><path d="M8.5 6.25v8.5"/></g><path d="M14 21h7"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 017-2"/>',
   file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>', tools: '<path d="M4 8.5h16V19H4zM9 8.5V6h6v2.5M4 13.5h16M10.5 13.5v1.8h3v-1.8"/>',
   set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -102,11 +101,26 @@ A.db = (() => {
     const d = await open();
     return new Promise((res, rej) => { const t = d.transaction(s, mode); const rq = fn(t.objectStore(s)); t.oncomplete = () => res(rq && rq.result); t.onerror = t.onabort = () => rej(t.error); });
   };
-  /* every change to an app file is time-stamped so syncing can tell which copy is newer; permanent deletions are remembered (only while signed in) */
-  const stamp = (s, o) => { if (s === 'files' && o && !A._noStamp) { o.mod = Date.now(); if (o.blob && o._bsz !== o.blob.size) { o._bsz = o.blob.size; o.bmod = o.mod; } A.g && A.g.touch && A.g.touch(); } return o; };
-  const gone = (s, ids) => { if (s !== 'files' || A._noStamp || !localStorage.getItem('gsu')) return; try { const g = JSON.parse(localStorage.getItem('syncGone') || '{}'); ids.forEach((i) => (g[i] = Date.now())); localStorage.setItem('syncGone', JSON.stringify(g)); } catch (e) { /* ignore */ } };
+  /* Every MEANINGFUL change to an app file or folder is time-stamped so syncing can tell which copy is newer.
+     Opening a file (last page, "opened" time, outline cache) is not a change, so it can never beat a newer edit made on another device.
+     Permanent deletions are always remembered (tombstones, kept about 6 months) so a sync can never bring them back. */
+  const sig = (s, o) => (s === 'files' ? JSON.stringify([o.name, o.folder || null, o.fav ? 1 : 0, o.del || 0, o.size || 0, o.bmod || 0, o.enc ? 1 : 0, o.treeDirty ? o.tree || [] : null]) : JSON.stringify([o.name, o.parent || null]));
+  A.sigOf = sig;
+  const stamp = (s, o) => {
+    if ((s === 'files' || s === 'folders') && o && !A._noStamp) {
+      const g = sig(s, o);
+      if (o._sig !== g) { o.mod = Date.now(); if (s === 'files' && !o.bmod) o.bmod = o.mod; o._sig = sig(s, o); A.g && A.g.touch && A.g.touch(); }
+    }
+    return o;
+  };
+  const gone = (s, ids) => {
+    if ((s !== 'files' && s !== 'folders') || A._noStamp) return;
+    try { const g = JSON.parse(localStorage.getItem('syncGone') || '{}'), t = Date.now(); ids.forEach((i) => (g[i] = t)); Object.keys(g).forEach((k) => { if (t - g[k] > 15552e6) delete g[k]; }); localStorage.setItem('syncGone', JSON.stringify(g)); A.g && A.g.touch && A.g.touch(); } catch (e) { /* ignore */ }
+  };
   return { all: (s) => run(s, 'readonly', (st) => st.getAll()), get: (s, id) => run(s, 'readonly', (st) => st.get(id)), put: (s, o) => run(s, 'readwrite', (st) => st.put(stamp(s, o))), del: (s, id) => { gone(s, [id]); return run(s, 'readwrite', (st) => st.delete(id)); },
-    putMany: (s, arr) => run(s, 'readwrite', (st) => { arr.forEach((o) => st.put(stamp(s, o))); return null; }), delMany: (s, ids) => { gone(s, ids); return run(s, 'readwrite', (st) => { ids.forEach((i) => st.delete(i)); return null; }); } };
+    putMany: (s, arr) => run(s, 'readwrite', (st) => { arr.forEach((o) => st.put(stamp(s, o))); return null; }), delMany: (s, ids) => { gone(s, ids); return run(s, 'readwrite', (st) => { ids.forEach((i) => st.delete(i)); return null; }); },
+    /* used by the sync itself: no time-stamp and no tombstone, so what comes from Drive is never mistaken for a local edit */
+    putRaw: (s, o) => run(s, 'readwrite', (st) => st.put(o)), delRaw: (s, id) => run(s, 'readwrite', (st) => st.delete(id)) };
 })();
 
 /* ---------- Dialogs ---------- */

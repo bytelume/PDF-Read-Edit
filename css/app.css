@@ -123,7 +123,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .edit-tap .pg canvas.ov{pointer-events:auto;touch-action:pan-x pan-y}
 .night .pg canvas.pc{filter:invert(.92) hue-rotate(180deg)}.night .pg{background:#121212;box-shadow:none}
 .eyec{position:absolute;inset:0;background:rgba(255,160,40,.2);mix-blend-mode:multiply;pointer-events:none;z-index:4}
-.vbadge{position:absolute;bottom:calc(92px + env(safe-area-inset-bottom));inset-inline-end:14px;background:rgba(31,36,48,.72);color:#fff;border-radius:99px;padding:6px 14px;font-size:13px;z-index:5;direction:ltr;backdrop-filter:blur(6px)}
+/* page counter: sits under the top bar (never over the bottom bars / editor toolbar) and appears and disappears together with the bars */
+.vbadge{position:absolute;top:calc(70px + env(safe-area-inset-top));inset-inline-end:14px;background:rgba(31,36,48,.72);color:#fff;border-radius:99px;padding:6px 14px;font-size:13px;z-index:5;direction:ltr;backdrop-filter:blur(6px);transition:transform .12s,opacity .12s}
+.viewer.hide .vbadge{transform:translateY(-130%);opacity:0;pointer-events:none}
+#acctb{position:relative}#acctb.pend::after{content:"";position:absolute;top:6px;inset-inline-end:6px;width:11px;height:11px;border-radius:50%;background:#f59e0b;border:2px solid var(--bg)}
 .vsearch{position:absolute;top:calc(64px + env(safe-area-inset-top));left:10px;right:10px;background:var(--card);display:flex;gap:2px;align-items:center;padding:6px 6px 6px 10px;z-index:7;border-radius:20px;box-shadow:var(--sh);animation:su .1s}
 .vsearch input{flex:1;background:var(--bg)}.vsearch span{font-size:12px;color:var(--tx2);min-width:50px;text-align:center;direction:ltr}
 .zbar{position:absolute;left:14px;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));background:var(--card);border-radius:20px;padding:6px 10px 6px 16px;display:flex;align-items:center;gap:10px;z-index:7;box-shadow:var(--sh);animation:su .1s}

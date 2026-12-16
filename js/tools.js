@@ -321,7 +321,7 @@ A.tools = {
     const [f] = await A.pickLib({ multiple: false, title: 'Protected files', exts: ['pdf'], accept: '.pdf,application/pdf', list }); if (!f) return;
     if (f.rec && f.rec.enc) {
       const pw = await A.prompt('Enter the password to remove the lock', '', { type: 'password' }); if (pw == null) return; let blob; try { blob = await A.crypto.dec(f.rec, pw); } catch (e) { return A.toast('Wrong password'); }
-      f.rec.blob = blob; delete f.rec.enc; f.rec.size = blob.size; f.rec._n = undefined; await A.lib.save(f.rec); return A.toast('Protection removed'); }
+      f.rec.blob = blob; delete f.rec.enc; f.rec.size = blob.size; f.rec.bmod = Date.now(); f.rec._n = undefined; await A.lib.save(f.rec); return A.toast('Protection removed'); }
     const o = await A.openPw(f.blob); if (!o) return A.toast('Could not open the file');
     if (!o.prot && !(await A.hasEncrypt(f.blob))) { o.pdf.destroy(); return A.toast('This file is not protected'); }
     const b = A.busy('Removing protection…');
