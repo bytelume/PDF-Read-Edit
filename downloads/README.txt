@@ -4,3 +4,6 @@ Put the Android app file here and name it exactly:
 
 The 'Download the Android app (APK)' row in Settings links to it.
 (This folder is NOT cached by the app, so the APK never fills the phone's offline storage.)
+
+pdf-reader.apk is the Android (Trusted Web Activity) app built with PWABuilder, package io.github.bytelume.twa.
+NEVER put signing.keystore, signing-key-info.txt or the .aab in this repository - the repository is public.

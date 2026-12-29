@@ -1,4 +1,4 @@
-# PDF Read&Edit — website + web app (v9)
+# PDF Read&Edit — website + web app (v10)
 
 One project, two faces:
 
@@ -48,6 +48,13 @@ A new version is downloaded in the background and waits; the app asks "Reload no
 * **Files with editing restrictions** (open fine, but forbid changes) are now unlocked on the fly with QPDF (WebAssembly, `lib/qpdf/`, Apache-2.0 licence included) — highlight/edit/organize/merge work on them. "Remove protection" keeps text, links and bookmarks.
 * Text selection: the link layer no longer blocks the text; mouse or finger select text, with a Copy / Highlight bar.
 * Tools page grouped by purpose; automatic Google Drive sync (a permission window may flash at most about once an hour — browsers only allow it right after a tap).
+
+## v10
+* **Folder delete:** the folder menu now has two options — *Delete folder (files move out)* and *Delete folder and the files inside it* (also removes its sub-folders; the files go to the bin and can be restored; device files are never deleted from the device).
+* **Page count** is shown in the file list and in *File info* for PDFs. It is counted quietly in the background (and when a file is opened); it is not an edit, so it does not affect sync.
+* **Icon:** *Two Pages* now uses an open-book icon.
+* **Android app:** `downloads/pdf-reader.apk` (PWABuilder / Trusted Web Activity, package `io.github.bytelume.twa`) is shown in Settings → *Download the Android app (APK)*. `.well-known/assetlinks.json` holds the public signature fingerprint. For the app to open without the browser address bar, that file must be reachable at `https://bytelume.github.io/.well-known/assetlinks.json` (a repository named `bytelume.github.io`, or a custom domain) — a project page serves it under `/PDF-Read-Edit/` only, which Android does not accept.
+* **Never put `signing.keystore`, `signing-key-info.txt` (passwords) or the `.aab` in this repository.** Keep them private.
 
 ## v9
 * **Icons:** new Highlight (marker) and Eraser icons.

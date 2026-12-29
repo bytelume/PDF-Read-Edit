@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.bytelume.twa",
+        "sha256_cert_fingerprints": ["C8:35:E4:B0:B6:6B:66:EE:C4:16:80:6D:58:87:3B:A7:00:8B:66:66:29:D4:D7:99:16:B2:BA:E5:1B:9E:33:6A"]
+      }
+    }]

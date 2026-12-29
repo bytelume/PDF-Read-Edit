@@ -15,6 +15,17 @@ L.reload = async () => {
   L.files.forEach((f) => { if (f._sig === undefined) f._sig = A.sigOf('files', f); }); L.folders.forEach((f) => { if (f._sig === undefined) f._sig = A.sigOf('folders', f); });
 };
 L.rec = (id) => L.files.find((f) => f.id === id) || L.dev.find((f) => f.id === id);
+/* page count of PDFs (shown in the file list). Counted quietly in the background; it is not an edit, so it never touches sync */
+L.pageJob = false;
+L.countPages = async () => {
+  if (L.pageJob || typeof pdfjsLib === 'undefined') return; L.pageJob = true;
+  try {
+    for (const r of L.files.filter((x) => x.ext === 'pdf' && !x.pages && !x.pagesFail && !x.enc && !x.del).slice(0, 60)) {
+      try { const pdf = await A.loadPdfJs(await A.getBlob(r)); r.pages = pdf.numPages; pdf.destroy(); await A.db.put('files', r); } catch (e) { r.pages = 0; r.pagesFail = 1; }
+    }
+  } finally { L.pageJob = false; }
+  L.render();
+};
 A.persist = (rec) => A.db.put(rec.dev ? 'devfiles' : 'files', rec);
 
 /* ---------- device file access ---------- */
@@ -169,6 +180,7 @@ L.build = () => {
 };
 
 L.render = () => {
+  if (!L.pageJob && L.files && L.files.some((x) => x.ext === 'pdf' && !x.pages && !x.pagesFail && !x.enc && !x.del)) setTimeout(L.countPages, 400);
   if (!$('#content')) return;
   $$('.bnav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === L.tab));
   const files = L.tab === 'files'; if (!files) { L.selMode = false; L.sel.clear(); }
@@ -184,7 +196,7 @@ L.render = () => {
 
 const rowHtml = (r) => `<div class="fi ${L.selMode && L.sel.has(r.id) ? 'sel' : ''}" data-id="${esc(r.id)}" data-a="open">
   ${L.selMode ? `<span class="ck2 ${L.sel.has(r.id) ? 'on' : ''}">${A.ic('check')}</span>` : ''}<div class="badge b-${TYPES[r.ext]}">${TLAB[TYPES[r.ext]]}</div>
-  <div class="meta"><div class="nm">${r.enc ? '🔒 ' : ''}${esc(r.name)}</div><div class="sub">${fmtSize(r.size)} · ${fmtDate(r.added)}</div>${r.dev ? `<div class="sub path" dir="ltr">${esc(r.path)}</div>` : ''}</div>
+  <div class="meta"><div class="nm">${r.enc ? '🔒 ' : ''}${esc(r.name)}</div><div class="sub">${fmtSize(r.size)}${r.pages ? ` · ${r.pages} ${r.pages === 1 ? 'page' : 'pages'}` : ''} · ${fmtDate(r.added)}</div>${r.dev ? `<div class="sub path" dir="ltr">${esc(r.path)}</div>` : ''}</div>
   ${L.selMode ? '' : `<button class="ib ${r.fav ? 'fav-on' : ''}" data-a="fav" data-id="${esc(r.id)}">${A.ic('star')}</button><button class="ib" data-a="menu" data-id="${esc(r.id)}">${A.ic('more')}</button>`}</div>`;
 
 
@@ -338,12 +350,12 @@ L.fileMenu = async (r) => {
   else if (k === 'share') { const b = await plain(); b && A.share(r.name, b); }
   else if (k === 'dl') { const b = await plain(); b && A.download(r.name, b); }
   else if (k === 'print') { const b = await plain(); b && A.printPdfBlob(b); }
-  else if (k === 'info') A.modal({ title: 'File info', body: `<div style="line-height:2;overflow-wrap:anywhere">Name: ${esc(r.name)}<br>Size: ${fmtSize(r.size)}<br>Type: ${r.ext.toUpperCase()}<br>${dev ? `Location: <span dir="ltr">${esc(r.path)}</span><br>` : 'Stored inside the app<br>'}Modified: ${fmtDate(r.added)}<br>Locked: ${r.enc ? 'Yes' : 'No'}</div>` });
+  else if (k === 'info') A.modal({ title: 'File info', body: `<div style="line-height:2;overflow-wrap:anywhere">Name: ${esc(r.name)}<br>Size: ${fmtSize(r.size)}<br>${r.pages ? `Pages: ${r.pages}<br>` : ''}Type: ${r.ext.toUpperCase()}<br>${dev ? `Location: <span dir="ltr">${esc(r.path)}</span><br>` : 'Stored inside the app<br>'}Modified: ${fmtDate(r.added)}<br>Locked: ${r.enc ? 'Yes' : 'No'}</div>` });
   else if (k === 'del') { r.del = Date.now(); L.save(r); A.toast('Moved to bin'); }
 };
 
 L.folderMenu = async (f) => {
-  const k = await A.sheet(f.name, [{ k: 'rename', label: 'Rename', icon: 'edit' }, { k: 'del', label: 'Delete folder (files move out)', icon: 'trash', danger: 1 }]);
+  const k = await A.sheet(f.name, [{ k: 'rename', label: 'Rename', icon: 'edit' }, { k: 'del', label: 'Delete folder (files move out)', icon: 'trash', danger: 1 }, { k: 'delall', label: 'Delete folder and the files inside it', icon: 'trash', danger: 1 }]);
   if (k === 'rename') { const n = await A.prompt('Folder name', f.name); if (n && n.trim()) { f.name = n.trim(); await A.db.put('folders', f); L.render(); } }
   else if (k === 'del') {
     for (const r of L.files.filter((x) => x.folder === f.id)) { r.folder = f.parent; await A.db.put('files', r); }
@@ -351,6 +363,18 @@ L.folderMenu = async (f) => {
     for (const s of L.src.filter((x) => x.folder === f.id)) { s.folder = f.parent; await A.db.put('devsrc', s); }
     for (const s of L.folders.filter((x) => x.parent === f.id)) { s.parent = f.parent; await A.db.put('folders', s); }
     await A.db.del('folders', f.id); L.folders = L.folders.filter((x) => x !== f); L.render();
+  } else if (k === 'delall') {
+    /* this folder + every folder inside it */
+    const ids = new Set([f.id]); let grew = true;
+    while (grew) { grew = false; for (const x of L.folders) if (!ids.has(x.id) && ids.has(x.parent)) { ids.add(x.id); grew = true; } }
+    const inside = L.files.filter((x) => ids.has(x.folder) && !x.del), nf = ids.size - 1;
+    const msg = `Delete the folder "${f.name}"${nf ? ` and its ${nf} sub-folder${nf > 1 ? 's' : ''}` : ''} together with ${inside.length} file${inside.length === 1 ? '' : 's'} inside? The files go to the bin, so you can still restore them.`;
+    if (!(await A.confirm(msg, 'Delete all', true))) return;
+    for (const r of L.files.filter((x) => ids.has(x.folder))) { if (!r.del) { r.del = Date.now(); } r.folder = null; await A.db.put('files', r); }
+    /* device files are never deleted from the device: they only leave the folder */
+    for (const r of L.dev.filter((x) => ids.has(x.folder))) { r.folder = f.parent; await A.db.put('devfiles', r); }
+    for (const s of L.src.filter((x) => ids.has(x.folder))) { s.folder = f.parent; await A.db.put('devsrc', s); }
+    await A.db.delMany('folders', [...ids]); L.folders = L.folders.filter((x) => !ids.has(x.id)); L.render(); A.toast('Folder deleted — its files are in the bin');
   }
 };
 

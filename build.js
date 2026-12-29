@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 require('./scripts/gen-site.js')();
 const root = __dirname;
-const skip = new Set(['downloads', 'sw.js', 'build.js', 'scripts', 'site.config.json', 'README.md', '.git', '.github', 'node_modules', 'package.json', 'package-lock.json', '.nojekyll', 'robots.txt', 'sitemap.xml', 'ads.txt', 'CNAME']);
+const skip = new Set(['downloads', '.well-known', 'sw.js', 'build.js', 'scripts', 'site.config.json', 'README.md', '.git', '.github', 'node_modules', 'package.json', 'package-lock.json', '.nojekyll', 'robots.txt', 'sitemap.xml', 'ads.txt', 'CNAME']);
 const list = [];
 (function walk(d) {
   for (const n of fs.readdirSync(d).sort()) {
