@@ -109,7 +109,7 @@ A.viewPdf = async (rec, blob, o = {}) => {
     const b = A.busy('Opening file…'); let pdf;
     try { pdf = await task.promise; } catch (e) { b.done(); if (!V.protectedDoc) { console.error(e); A.toast('Could not open this file'); } return false; }
     if (V.pdf) V.pdf.destroy();
-    V.pdf = pdf; V.bytes = bytes; V.blob = bl; V.N = pdf.numPages; V.texts = {}; V.hits = []; V.tasks = {}; V.linkData = {}; V.scan = null; await V.loadTree();
+    V.pdf = pdf; V.bytes = bytes; V.blob = bl; V.N = pdf.numPages; if (rec && rec.pages !== V.N && !V.protectedDoc) { rec.pages = V.N; A.persist(rec).catch(() => {}); } V.texts = {}; V.hits = []; V.tasks = {}; V.linkData = {}; V.scan = null; await V.loadTree();
     b.set('Preparing pages…', 0.3); await V.measure((k) => b.set(`Preparing pages… ${Math.round(k * 100)}%`, 0.3 + 0.7 * k));
     V.els = []; for (let i = 0; i < V.N; i++) { const d = document.createElement('div'); d.className = 'pg'; d.dataset.i = i; V.els.push(d); }
     b.done(); V.relayout(page || 1); return true;
